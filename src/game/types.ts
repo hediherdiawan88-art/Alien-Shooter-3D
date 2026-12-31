@@ -230,6 +230,7 @@ export interface HudSnapshot {
   breakablesBroken: number;
   boostTimer: number;
   relicTimer?: number;
+  bunkerStatus?: {inside:boolean;power:boolean;done:boolean;exit:{x:number;z:number};generator:{x:number;z:number}|null;distance:number}|null;
   ruinStatus?: {inside:boolean;remaining:number;cleared:boolean;entry:{x:number;z:number};distance:number;entryDistance:number}|null;
   worldEvent?: {label:string;color:string;x:number;z:number;distance:number;seconds:number;remaining:number}|null;
   minimapPlayer: { x: number; z: number; yaw: number };

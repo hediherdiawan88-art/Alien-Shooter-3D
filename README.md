@@ -1,4 +1,4 @@
-# Sector Zero – Alien Shooter 3D: Survivor AI – Urban Ruins (test 0.6.0)
+# Sector Zero – Alien Shooter 3D: Survivor AI – Blackout Bunker (test 0.7.0)
 Original user project: [Alien-Shooter-3D](https://github.com/hediherdiawan88-art/Alien-Shooter-3D). The Survivor AI branch preserves the existing campaign, boss, armory, Free Roam and local saves.
 
 - One **AI** toggle. Automatic game-only alien combat, exploration, evade, supply search, two finite emergency medkits per mission and ordinary shield recovery. Joystick movement (even when held at center) or keyboard overrides autonomous movement; manual aim overrides auto fire. No mission/final boss is selected as an AI destination. Campaign completion is explicitly confirmed if AI is active.
@@ -48,3 +48,10 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - Temporary visual-only charcoal surface marks, dust and smoke fade; crates are breakable and use existing loot. Limited to a fixed reusable effect pool; no permanent changes to environment assets. 
 - Redesigned compact circular reload/dash icons alongside fire stick. Existing 0.5.0 baseline commit d2b9b2364bc4904b3b58106a5f38da9e62a04e37 remains in history.
 - Reused photo textures are exact embedded bytes from Poly Haven Modular Factory Facade by James Ray Cock, CC0 (see ENVIRONMENT-ASSETS.md).
+
+### Blackout Bunker (0.7.0)
+- Approach the cyan stairs near the back of the existing ruined station by joystick/keyboard. B1 is an underground 40×52 level with five interconnected rooms, fourteen artist-model aliens, six destructible supply crates, and a final relic. Walk through the marked exit to return; both areas retain enemies, pickups, cleared crates, and objective state during that Free Roam session.
+- A blackout occurs 6–11 seconds after descending. The flashlight comes on; green emergency arrows remain visible for the exit and smaller amber arrows lead to the cyan generator. Approach the generator to restore power permanently for that run.
+- The menu displays a stylized cosmetic arm pose on loaded hero models. In gameplay this is applied only while standing still and firing; locomotion stays the original artist animation. No gameplay/equipment statistics or effects changed by the pose.
+- Existing temporary surface effects now also cover nests, barrels, blast locations and other hit objects in all missions. Crates keep their previous destruction and loot.
+- Original 0.6.0 Urban Ruins remains stored as commit 685f85d580c5513b81a6247f08d1833076db0839.

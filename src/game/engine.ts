@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { eventPosition, nextEventKind, eventStatus, EVENT_LABELS, EVENT_COLORS, bossPhaseColor, type EventKind } from './worldEvents';
 import { SurfaceImpact, type SurfaceKind } from './surfaceImpact';
-import { buildRuin, chooseRuin, containsRuin, toWorld, toLocal, resolveRuinMove, wallNear, wallNormal, wallSurface, wallCircles, RUIN_ENEMIES, RUIN_CRATES, type RuinPlan, type RuinVisual } from './ruin';
+import { buildRuin, chooseRuin, containsRuin, toWorld, toLocal, resolveRuinMove, wallNear, wallNormal, wallSurface, wallCircles, RUIN_ENEMIES, RUIN_CRATES, RUIN_STAIRS, BUNKER_ENEMIES, BUNKER_CRATES, BUNKER_ENTRANCE, BUNKER_EXIT, BUNKER_GENERATOR, BUNKER_Y, bunkerWaypoint, type RuinPlan, type RuinVisual } from './ruin';
 import { CinematicScatter } from './cinematicScatter';
 import { decideCompanion, nextRoam, type CompanionDecision, type Point } from './survivorAi';
 import { preloadAlienAssets, makeArtistAlien, attachArtistAlien, alienAssetReady, type ArtistAlien } from './alienAssets';
@@ -263,6 +263,15 @@ export class SectorZeroEngine {
   private ruinRewarded=false;
   private homeArrows:THREE.Group[]=[];
   private indoors=false;
+  private bunkerActive=false;
+  private bunkerClock=0;
+  private bunkerPower=true;
+  private bunkerBlackoutDone=false;
+  private bunkerBlackoutAt=8;
+  private transitionCooldown=0;
+  private outdoorArea:ReturnType<SectorZeroEngine['takeArea']>|null=null;
+  private bunkerArea:ReturnType<SectorZeroEngine['takeArea']>|null=null;
+  private outdoorLight:{sun:number;hemi:number;rim:number;exposure:number;environmentIntensity:number;background:THREE.Scene['background'];fog:THREE.Scene['fog'];flashlight:boolean}|null=null;
   private cinematicScatter = new CinematicScatter(isSoftwareWebGL ? 36 : 64);
 
   // Persistent lights
@@ -634,7 +643,10 @@ export class SectorZeroEngine {
       .concat(this.nests.filter(n=>n.alive).map(n=>({x:n.x,z:n.z,radius:3.2})));
     this.roamTimer-=dt;
     if(this.roamTimer<=0||Math.hypot(this.roam.x-pos.x,this.roam.z-pos.z)<2.2) {
-      this.roam=nextRoam(pos,this.arenaRadius,Math.random,forbidden.concat(this.obstacles));
+      if(this.bunkerActive){
+        const pick=BUNKER_ENEMIES[Math.floor(Math.random()*BUNKER_ENEMIES.length)],here=bunkerWaypoint(pos,pick);
+        this.roam=here??pick;
+      }else this.roam=nextRoam(pos,this.arenaRadius,Math.random,forbidden.concat(this.obstacles));
       this.roamTimer=7;
     }
     this.aiTick-=dt;
@@ -667,6 +679,7 @@ export class SectorZeroEngine {
     // Shifting camera target left puts the character on the right side (for left menu overlay)
     // Shifting camera target right puts the character on the left side (for right armory overlay)
     this.showcaseOffsetTarget = align === 'right' ? -1.8 : 2.1;
+    if(this.mode==='showcase'&&this.playerRig)this.playerRig.weaponMount.visible=this.realisticChar!==null;
   }
 
   public returnToShowcase(align: 'right' | 'left' = 'right') {
@@ -795,6 +808,7 @@ export class SectorZeroEngine {
 
     this.audio.setCombatIntensity(true);
     this.mode = 'playing';
+    if(this.playerRig)this.playerRig.weaponMount.visible=true;
     this.lastTimestamp = performance.now();
     this.emitHud();
   }
@@ -824,6 +838,7 @@ export class SectorZeroEngine {
   }
 
   public groundHeightAt(x: number, z: number): number {
+    if(this.bunkerActive)return BUNKER_Y+.12;
     if(this.ruinPlan&&containsRuin(this.ruinPlan,{x,z},1))return .12;
     if (this.mode === 'showcase') return 0;
     const dist = Math.hypot(x, z);
@@ -842,6 +857,7 @@ export class SectorZeroEngine {
   }
 
   private clearDynamicScene() {
+    this.resetBunkerAreas();
     this.clearEncounter();this.clearBossEffects();
     this.ruinVisual?.dispose();this.ruinVisual=null;this.ruinPlan=null;this.ruinAvoid=[];this.ruinEntered=false;this.ruinRewarded=false;this.ruinActors=[];this.indoors=false;
     for(const arrow of this.homeArrows)this.releaseEventArt(arrow);this.homeArrows=[];
@@ -1398,7 +1414,7 @@ export class SectorZeroEngine {
         mesh,
         core,
       });
-      this.obstacles.push({ x: wp.x, z: wp.z, radius: 1.9 });
+      this.obstacles.push({x:wp.x,z:wp.z,radius:1.9,art:mesh,surface:'generic'});
     }
   }
 
@@ -1422,7 +1438,7 @@ export class SectorZeroEngine {
         mesh,
         core,
       });
-      this.obstacles.push({ x: nx, z: nz, radius: 1.9 });
+      this.obstacles.push({x:nx,z:nz,radius:1.9,art:mesh,surface:'generic'});
     }
   }
 
@@ -1444,6 +1460,7 @@ export class SectorZeroEngine {
     const op = getOperative(opId);
     const rig = buildOperativeModel(op, weaponId);
     this.playerRig = rig;
+    rig.weaponMount.visible=this.mode!=='showcase';
     rig.root.position.set(this.playerX, this.groundHeightAt(this.playerX, this.playerZ), this.playerZ);
     rig.root.rotation.y = this.playerYaw;
     this.entityGroup.add(rig.root);
@@ -1470,6 +1487,7 @@ export class SectorZeroEngine {
       }
 
       this.realisticChar = loaded;
+      rig.weaponMount.visible=true;
       // Hide procedural body parts but keep weaponMount, muzzlePoint, flashlightMount & shieldShell active!
       const keep = new Set<THREE.Object3D>([rig.weaponMount, rig.flashlightMount, rig.shieldShell]);
       for (const child of rig.body.children) {
@@ -1640,7 +1658,7 @@ export class SectorZeroEngine {
   }
 
   private spawnRandomElite(dt:number) {
-    if(this.mission.type==='boss'||this.indoors||this.missionFinishPending||this.enemies.some(e=>e.elite)||this.encounter?.kind==='elite')return;
+    if(this.mission.type==='boss'||this.indoors||this.bunkerActive||this.missionFinishPending||this.enemies.some(e=>e.elite)||this.encounter?.kind==='elite')return;
     this.eliteTimer-=dt;
     if(this.eliteTimer>0||this.enemies.length>=23)return;
     const variants=[{name:'Raja Venom',asset:'elite' as const,kind:'brute' as const},{name:'Ratu Vesper',asset:'overlord' as const,kind:'spitter' as const},{name:'Raja Obsidian',asset:'brute' as const,kind:'brute' as const}].filter(v=>alienAssetReady(v.asset));
@@ -1680,7 +1698,7 @@ export class SectorZeroEngine {
   }
 
   private updateWorldEvents(dt:number){
-    if(this.mission.type!=='freeroam'||this.indoors)return;
+    if(this.mission.type!=='freeroam'||this.indoors||this.bunkerActive)return;
     if(!this.encounter){
       this.eventTimer-=dt;
       if(this.eventTimer>0||this.enemies.length>18)return;
@@ -1895,6 +1913,10 @@ export class SectorZeroEngine {
     this.spawnParticles(x, y + 0.2, z, '#ff4500', 14, 9, 0.45);
     this.spawnParticles(x, y + 0.3, z, '#292524', 10, 6, 0.72);
     this.addDecal(x, z, radius * 0.42);
+    this.surfaceImpact.mark(x,this.groundHeightAt(x,z)+.05,z,{x:0,y:1,z:0},'ground');
+    for(const obs of this.obstacles.filter(o=>Math.hypot(o.x-x,o.z-z)<radius+o.radius).slice(0,6)){
+      this.surfaceImpact.mark(obs.x,this.groundHeightAt(obs.x,obs.z)+.08,obs.z,{x:0,y:1,z:0},obs.surface??'generic');
+    }
 
     // Damage enemies
     for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -1944,6 +1966,7 @@ export class SectorZeroEngine {
   private damageBreakable(br: BreakableEntity, dmg: number) {
     if (!br.alive) return;
     br.hp -= dmg;
+    this.surfaceImpact.mark(br.x,this.groundHeightAt(br.x,br.z)+.12,br.z,{x:0,y:1,z:0},'crate');
     const gy = this.groundHeightAt(br.x, br.z) + 0.6;
     const chipColor =
       br.kind === 'wood_crate'
@@ -1994,6 +2017,7 @@ export class SectorZeroEngine {
   private damageNest(nest: NestEntity, amount: number) {
     if (!nest.alive) return;
     nest.hp -= amount;
+    this.surfaceImpact.mark(nest.x,this.groundHeightAt(nest.x,nest.z)+.1,nest.z,{x:0,y:1,z:0},'generic');
     this.hitMarkerTimer = 0.14;
     this.spawnParticles(nest.x, this.groundHeightAt(nest.x, nest.z) + 1.4, nest.z, '#84cc16', 5, 6, 0.28);
     if (nest.hp <= 0) {
@@ -2145,7 +2169,7 @@ export class SectorZeroEngine {
       this.audio.playMissionComplete();
     }
 
-    const nestsDestroyed = this.nests.filter((n) => !n.alive).length;
+    const nestsDestroyed = (this.outdoorArea?.nests??this.nests).filter((n) => !n.alive).length;
     const rewardBonus = victory
       ? this.mission.type === 'freeroam'
         ? nestsDestroyed * 100
@@ -2352,7 +2376,7 @@ export class SectorZeroEngine {
       this.camera.lookAt(lookX, 1.32, lookZ);
       if (this.playerRig) {
         if (this.realisticChar) {
-          this.realisticChar.updateLocomotion(dt, 0);
+          this.realisticChar.updateLocomotion(dt, 0, true);
           this.playerRig.body.position.y = 0;
         } else {
           this.playerRig.body.position.y = Math.sin(elapsedSec * 1.9) * 0.028;
@@ -2522,7 +2546,9 @@ export class SectorZeroEngine {
     if(this.ruinPlan&&(containsRuin(this.ruinPlan,beforeMove,4)||containsRuin(this.ruinPlan,{x:this.playerX,z:this.playerZ},4))){
       const result=resolveRuinMove(this.ruinPlan,beforeMove,{x:this.playerX,z:this.playerZ},.72);this.playerX=result.x;this.playerZ=result.z;
     }
+    if(this.bunkerActive){this.playerX=THREE.MathUtils.clamp(this.playerX,-19.2,19.2);this.playerZ=THREE.MathUtils.clamp(this.playerZ,-25.2,28);}
     this.updateRuin(elapsedSec);
+    this.updateBunker(dt);
     const py = this.groundHeightAt(this.playerX, this.playerZ);
 
     // Update aim point & smooth player facing
@@ -2546,7 +2572,7 @@ export class SectorZeroEngine {
 
       if (this.realisticChar) {
         const speedRatio = this.dashTimer > 0 ? 1.6 : moveLen * (this.boostTimer > 0 ? 1.25 : 0.95);
-        this.realisticChar.updateLocomotion(dt, speedRatio);
+        this.realisticChar.updateLocomotion(dt, speedRatio, moveLen<.10&&this.dashTimer<=0&&this.reloadTimer<=0&&(this.mouseDown||(this.aimTouch.held&&aimLen>.13)||(this.aiEnabled&&!this.aimTouch.held&&decision.fire)));
         this.playerRig.body.position.y = 0;
       } else {
         const stride = moveLen > 0 ? Math.sin(this.playerWalkPhase) * 0.62 : 0;
@@ -2562,7 +2588,7 @@ export class SectorZeroEngine {
       // Update shoulder flashlight spotlight position & target
       this.playerRig.flashlightMount.getWorldPosition(_v2);
       this.flashLight.position.copy(_v2);
-      this.flashLight.intensity = this.flashlightOn ? 32 : 0;
+      this.flashLight.intensity = this.flashlightOn ? (this.bunkerActive&&!this.bunkerPower?56:32) : 0;
       this.flashLightTarget.position.set(
         this.playerX + Math.sin(this.playerYaw) * 14,
         py + 0.5,
@@ -2611,7 +2637,7 @@ export class SectorZeroEngine {
     this.updateWorldEvents(dt);
     this.spawnRandomElite(dt);
     // Wave / Free Roam spawner logic
-    if (this.mission.type === 'freeroam') {
+    if (this.mission.type === 'freeroam'&&!this.bunkerActive) {
       this.freeRoamSpawnTimer -= dt;
       if (this.freeRoamSpawnTimer <= 0 && this.enemies.length < 22) {
         const pool: EnemyKind[] = ['crawler', 'crawler', 'stalker', 'spitter'];
@@ -2692,6 +2718,104 @@ export class SectorZeroEngine {
     }
   }
 
+  private takeArea(){
+    // Separate temporary drawables from persistent room, scenery and objective state.
+    const transient=[...this.bullets,...this.grenadesLive,...this.particles,...this.shockwaves].map(o=>o.mesh);
+    for(const mesh of transient){mesh.removeFromParent();const mat=mesh.material;for(const m of Array.isArray(mat)?mat:[mat])m.dispose();}
+    this.bullets=[];this.grenadesLive=[];this.particles=[];this.shockwaves=[];
+    this.surfaceImpact.clear();this.cinematicScatter.clear();
+    const world=[...this.worldGroup.children],entities=this.entityGroup.children.filter(o=>o!==this.playerRig?.root&&o!==this.playerShadow);
+    const fx=this.fxGroup.children.filter(o=>o!==this.cinematicScatter.mesh&&o.name!=='Cosmetic environmental impacts');
+    world.forEach(o=>o.removeFromParent());entities.forEach(o=>o.removeFromParent());fx.forEach(o=>o.removeFromParent());
+    return {world,entities,fx,obstacles:this.obstacles,barrels:this.barrels,breakables:this.breakables,nests:this.nests,enemies:this.enemies,pickups:this.pickups,decals:this.decals,
+      towerBeacons:this.towerBeacons,dustPoints:this.dustPoints,layout:this.worldLayout,waypointBeacons:this.waypointBeacons,pathChevrons:this.pathChevrons,homeArrows:this.homeArrows,
+      ruinPlan:this.ruinPlan,ruinVisual:this.ruinVisual,ruinAvoid:this.ruinAvoid,ruinEntered:this.ruinEntered,ruinRewarded:this.ruinRewarded,ruinActors:this.ruinActors,indoors:this.indoors,
+      encounter:this.encounter,arenaRadius:this.arenaRadius};
+  }
+
+  private restoreArea(a:NonNullable<SectorZeroEngine['outdoorArea']>){
+    if(a.world.length)this.worldGroup.add(...a.world);if(a.entities.length)this.entityGroup.add(...a.entities);if(a.fx.length)this.fxGroup.add(...a.fx);
+    this.obstacles=a.obstacles;this.barrels=a.barrels;this.breakables=a.breakables;this.nests=a.nests;this.enemies=a.enemies;this.pickups=a.pickups;this.decals=a.decals;
+    this.towerBeacons=a.towerBeacons;this.dustPoints=a.dustPoints;this.worldLayout=a.layout;this.waypointBeacons=a.waypointBeacons;this.pathChevrons=a.pathChevrons;this.homeArrows=a.homeArrows;
+    this.ruinPlan=a.ruinPlan;this.ruinVisual=a.ruinVisual;this.ruinAvoid=a.ruinAvoid;this.ruinEntered=a.ruinEntered;this.ruinRewarded=a.ruinRewarded;this.ruinActors=a.ruinActors;this.indoors=a.indoors;
+    this.encounter=a.encounter;this.arenaRadius=a.arenaRadius;
+  }
+
+  private setBunkerLighting(on:boolean){
+    this.bunkerPower=on;
+    this.ruinVisual?.power(on);
+    this.sunLight.intensity=on?.85:.025;this.hemiLight.intensity=on?.8:.085;this.rimLight.intensity=on?.65:.16;
+    this.renderer.toneMappingExposure=on?1.12:1.0;this.scene.environmentIntensity=on?.55:.035;
+    if(!on)this.flashlightOn=true;
+  }
+
+  private warpPlayer(x:number,z:number){
+    this.playerX=x;this.playerZ=z;this.aimWorldX=x;this.aimWorldZ=z-5;
+    this.dashTimer=0;this.aiTick=0;this.roamTimer=0;this.transitionCooldown=2;
+    const y=this.groundHeightAt(x,z);this.camera.position.set(x,y+21.5*this.zoomFactor,z+17.5*this.zoomFactor);
+    this.camera.lookAt(x,y+1,z);this.playerRig?.root.position.set(x,y,z);
+  }
+
+  private enterBunker(){
+    if(this.bunkerActive||!this.ruinPlan||this.mission.type!=='freeroam')return;
+    this.outdoorLight={sun:this.sunLight.intensity,hemi:this.hemiLight.intensity,rim:this.rimLight.intensity,exposure:this.renderer.toneMappingExposure,environmentIntensity:this.scene.environmentIntensity,background:this.scene.background,fog:this.scene.fog,flashlight:this.flashlightOn};
+    this.outdoorArea=this.takeArea();this.bunkerActive=true;
+    if(this.bunkerArea){this.restoreArea(this.bunkerArea);this.bunkerArea=null;}
+    else{
+      this.obstacles=[];this.barrels=[];this.breakables=[];this.nests=[];this.enemies=[];this.pickups=[];this.decals=[];
+      this.towerBeacons=[];this.dustPoints=null;this.worldLayout=null;this.waypointBeacons=[];this.pathChevrons=[];this.homeArrows=[];this.encounter=null;
+      this.arenaRadius=45;this.ruinPlan={x:0,z:0,yaw:0,bunker:true};this.ruinAvoid=wallCircles(this.ruinPlan);
+      this.ruinEntered=true;this.ruinRewarded=false;this.ruinActors=[];this.indoors=true;
+      this.ruinVisual=buildRuin(this.ruinPlan);this.worldGroup.add(this.ruinVisual.group);
+      for(let i=0;i<BUNKER_ENEMIES.length;i++){const q=BUNKER_ENEMIES[i];this.ruinActors.push(this.spawnEnemy(i%5===3?'spitter':i%3===1?'stalker':i%7===6?'brute':'crawler',q.x,q.z));}
+      for(const q of BUNKER_CRATES){
+        const mesh=buildBreakableProp('supply_crate');mesh.position.set(q.x,this.groundHeightAt(q.x,q.z),q.z);this.entityGroup.add(mesh);
+        this.breakables.push({kind:'supply_crate',x:q.x,z:q.z,radius:.85,hp:48,alive:true,mesh});
+      }
+      this.bunkerClock=0;this.bunkerBlackoutAt=6+Math.random()*5;this.bunkerBlackoutDone=false;this.bunkerPower=true;
+    }
+    this.scene.background=new THREE.Color('#080d16');this.scene.fog=new THREE.FogExp2('#090f18',.017);
+    this.flashlightOn=true;this.setBunkerLighting(this.bunkerPower);this.warpPlayer(BUNKER_ENTRANCE.x,BUNKER_ENTRANCE.z);
+    this.currentZoneName='Bunker · B1';this.showBanner('BUNKER B1 · PANAH HIJAU MENUJU TANGGA',3.2);
+  }
+
+  private exitBunker(){
+    if(!this.bunkerActive||!this.outdoorArea)return;
+    this.bunkerArea=this.takeArea();this.bunkerActive=false;
+    const outside=this.outdoorArea;this.outdoorArea=null;this.restoreArea(outside);
+    const light=this.outdoorLight;if(light){this.sunLight.intensity=light.sun;this.hemiLight.intensity=light.hemi;this.rimLight.intensity=light.rim;this.renderer.toneMappingExposure=light.exposure;this.scene.environmentIntensity=light.environmentIntensity;this.scene.background=light.background;this.scene.fog=light.fog;this.flashlightOn=light.flashlight;}this.outdoorLight=null;
+    if(this.ruinPlan){const q=toWorld(this.ruinPlan,{x:0,z:-8.7});this.warpPlayer(q.x,q.z);}
+    this.showBanner('KEMBALI KE RERUNTUHAN · PANAH HIJAU MENUJU LUAR',3);
+  }
+
+  private resetBunkerAreas(){
+    if(this.bunkerActive)this.exitBunker();
+    if(this.bunkerArea){this.bunkerArea.ruinVisual?.dispose();for(const e of this.bunkerArea.enemies)e.artist?.dispose();this.bunkerArea=null;}
+    this.outdoorArea=null;this.outdoorLight=null;this.bunkerActive=false;this.bunkerClock=0;this.bunkerPower=true;this.bunkerBlackoutDone=false;this.transitionCooldown=0;
+  }
+
+  private updateBunker(dt:number){
+    this.transitionCooldown=Math.max(0,this.transitionCooldown-dt);
+    if(!this.ruinPlan)return;
+    if(this.bunkerActive){
+      this.bunkerClock+=dt;
+      if(!this.bunkerBlackoutDone&&this.bunkerClock>=this.bunkerBlackoutAt&&this.bunkerPower){
+        this.setBunkerLighting(false);this.showBanner('BLACKOUT · IKUTI PANAH KUNING KE GENERATOR',4);
+      }
+      if(!this.bunkerPower&&Math.hypot(this.playerX-BUNKER_GENERATOR.x,this.playerZ-BUNKER_GENERATOR.z)<2.6){
+        this.bunkerBlackoutDone=true;this.setBunkerLighting(true);this.audio.playPickup();
+        this.spawnShockwave(BUNKER_GENERATOR.x,this.groundHeightAt(0,0),BUNKER_GENERATOR.z,5,'#38bdf8',.7);
+        this.showBanner('DAYA PULIH · BUNKER MENYALA KEMBALI',4);
+      }
+      if(this.transitionCooldown<=0&&Math.hypot(this.playerX-BUNKER_EXIT.x,this.playerZ-BUNKER_EXIT.z)<1.8&&(this.moveTouch.held||['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].some(k=>this.keys.has(k))))this.exitBunker();
+    }else if(this.transitionCooldown<=0&&this.indoors){
+      const p=toWorld(this.ruinPlan,RUIN_STAIRS);
+      // Manual entry: AI cannot unexpectedly take the stairs.
+      const manual=this.moveTouch.held||['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].some(k=>this.keys.has(k));
+      if(manual&&Math.hypot(this.playerX-p.x,this.playerZ-p.z)<1.7)this.enterBunker();
+    }
+  }
+
   private updateRuin(elapsedSec:number){
     const plan=this.ruinPlan,visual=this.ruinVisual;if(!plan||!visual)return;
     const inside=containsRuin(plan,{x:this.playerX,z:this.playerZ},-.65);
@@ -2706,9 +2830,9 @@ export class SectorZeroEngine {
       }
     }else if(!inside&&this.indoors){this.showBanner('KEMBALI KE ZONA TERBUKA',2);}
     this.indoors=inside;
-    if(inside)this.currentZoneName='Reruntuhan Stasiun';
+    if(inside||this.bunkerActive)this.currentZoneName=this.bunkerActive?'Bunker · B1':'Reruntuhan Stasiun';
     if(this.ruinEntered&&!this.ruinRewarded&&this.ruinActors.every(a=>!this.enemies.includes(a))){
-      this.ruinRewarded=true;const p=toWorld(plan,{x:0,z:-11});
+      this.ruinRewarded=true;const p=toWorld(plan,plan.bunker?{x:4,z:-22}:{x:0,z:-10});
       this.spawnPickup(p.x,p.z,'relic',180);this.spawnPickup(p.x+1,p.z,'shield',55);
       this.showBanner('RERUNTUHAN AMAN · RELIK DI RUANG TERAKHIR',4);
     }
@@ -2737,7 +2861,8 @@ export class SectorZeroEngine {
         const p=this.ruinPlan,eLocal=toLocal(p,e),target=toLocal(p,{x:this.playerX,z:this.playerZ});
         const eInside=containsRuin(p,e),pInside=containsRuin(p,{x:this.playerX,z:this.playerZ});
         let node:{x:number;z:number}|null=null;
-        if(eInside&&pInside){
+        if(p.bunker){node=bunkerWaypoint(eLocal,target);}
+        else if(eInside&&pInside){
           if(eLocal.z<-5.6&&target.z>-5.0)node={x:-8,z:-3};
           else if(eLocal.z>-4.4&&target.z<-5.0)node={x:-8,z:-7};
           else if(eLocal.z<4.4&&target.z>5.0)node={x:8,z:7};
@@ -2974,7 +3099,7 @@ export class SectorZeroEngine {
               const hit=ray.intersectObject(obs.art,true)[0];
               if(hit?.face){const normal=hit.face.normal.clone().transformDirection(hit.object.matrixWorld);this.surfaceImpact.mark(hit.point.x,hit.point.y,hit.point.z,normal,obs.surface??'generic');}
               else this.surfaceImpact.mark(b.x,this.groundHeightAt(b.x,b.z)+.06,b.z,{x:0,y:1,z:0},obs.surface??'generic');
-            }
+            }else this.surfaceImpact.mark(b.x,this.groundHeightAt(b.x,b.z)+.06,b.z,{x:0,y:1,z:0},'generic');
             if (!b.fromEnemy) {
               const isNest = this.nests.some(n => n.alive && Math.hypot(n.x-obs.x,n.z-obs.z)<0.4);
               this.audio.playImpact(isNest ? 'creature' : 'metal', false, Math.hypot(b.x-this.playerX,b.z-this.playerZ), (b.x-this.playerX)/20);
@@ -3024,7 +3149,6 @@ export class SectorZeroEngine {
             if (!br.alive) continue;
             if (Math.hypot(b.x - br.x, b.z - br.z) < br.radius + 0.32) {
               this.damageBreakable(br, b.damage);
-              this.surfaceImpact.mark(br.x,this.groundHeightAt(br.x,br.z)+.1,br.z,{x:0,y:1,z:0},'crate');
               remove = true;
               break;
             }
@@ -3214,8 +3338,8 @@ export class SectorZeroEngine {
       wave: this.waveIndex + 1,
       totalWaves: Math.max(1, this.mission.waves.length),
       enemiesRemaining: totalRemaining,
-      nestsDestroyed: this.nests.filter((n) => !n.alive).length,
-      totalNests: this.nests.length,
+      nestsDestroyed: (this.outdoorArea?.nests??this.nests).filter(n=>!n.alive).length,
+      totalNests: (this.outdoorArea?.nests??this.nests).length,
       bossName: this.bossEntity ? 'Matriarch Leviathan' : null,
       bossHp: this.bossEntity ? Math.max(0, Math.round(this.bossEntity.hp)) : 0,
       bossMaxHp: this.bossEntity ? this.bossEntity.maxHp : 1,
@@ -3234,6 +3358,7 @@ export class SectorZeroEngine {
       breakablesBroken: this.breakablesBroken,
       boostTimer: this.boostTimer,
       relicTimer:this.relicTimer,
+      bunkerStatus:this.bunkerActive?{inside:true,power:this.bunkerPower,done:this.bunkerBlackoutDone,exit:BUNKER_EXIT,generator:BUNKER_GENERATOR,distance:Math.round(Math.hypot(this.playerX-BUNKER_GENERATOR.x,this.playerZ-BUNKER_GENERATOR.z))}:this.ruinPlan&&this.indoors?{inside:false,power:true,done:false,exit:toWorld(this.ruinPlan,RUIN_STAIRS),generator:null,distance:Math.round(Math.hypot(this.playerX-toWorld(this.ruinPlan,RUIN_STAIRS).x,this.playerZ-toWorld(this.ruinPlan,RUIN_STAIRS).z))}:null,
       ruinStatus:this.ruinPlan?{inside:this.indoors,remaining:this.ruinActors.filter(a=>this.enemies.includes(a)).length,cleared:this.ruinRewarded,entry:toWorld(this.ruinPlan,{x:0,z:17}),distance:Math.round(Math.hypot(this.playerX,this.playerZ)),entryDistance:Math.round(Math.hypot(this.playerX-toWorld(this.ruinPlan,{x:0,z:17}).x,this.playerZ-toWorld(this.ruinPlan,{x:0,z:17}).z))}:null,
       worldEvent:this.encounter?{label:EVENT_LABELS[this.encounter.kind],color:EVENT_COLORS[this.encounter.kind],x:this.encounter.x,z:this.encounter.z,distance:Math.round(Math.hypot(this.encounter.x-this.playerX,this.encounter.z-this.playerZ)),seconds:Math.max(0,Math.ceil(65-this.encounter.age)),remaining:this.encounter.actors.filter(a=>this.enemies.includes(a)).length}:null,
       minimapPlayer: { x: this.playerX, z: this.playerZ, yaw: this.playerYaw },
@@ -3410,6 +3535,7 @@ export class SectorZeroEngine {
     this.renderer.domElement.removeEventListener('pointermove',this.handlePinchMove);
     this.renderer.domElement.removeEventListener('pointerup',this.handlePinchEnd);
     this.renderer.domElement.removeEventListener('pointercancel',this.handlePinchEnd);
+    this.resetBunkerAreas();
     for(const e of this.enemies)e.artist?.dispose();
     window.removeEventListener('contextmenu', this.handleContextMenu);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);

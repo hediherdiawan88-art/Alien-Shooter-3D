@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { OperativeDef, OperativeId } from './types';
+import { createCharacterPropPose } from './characterPose';
 
 export interface LoadedCharacterRig {
   modelGroup: THREE.Group;
@@ -12,7 +13,8 @@ export interface LoadedCharacterRig {
     run: THREE.AnimationAction | null;
   };
   currentAction: 'idle' | 'walk' | 'run';
-  updateLocomotion: (dt: number, speedRatio: number) => void;
+  updateLocomotion: (dt: number, speedRatio: number, displayPropPose?: boolean) => void;
+  supportsPropPose: boolean;
   dispose: () => void;
 }
 
@@ -186,6 +188,7 @@ export async function createRealisticCharacterRig(
     idleAction.play();
   }
 
+  const propPose = createCharacterPropPose(wrapper);
   const rig: LoadedCharacterRig = {
     modelGroup: wrapper,
     mixer,
@@ -195,7 +198,9 @@ export async function createRealisticCharacterRig(
       run: runAction,
     },
     currentAction: 'idle',
-    updateLocomotion(dt: number, speedRatio: number) {
+    supportsPropPose: propPose.available,
+    updateLocomotion(dt: number, speedRatio: number, displayPropPose = false) {
+      propPose.restore();
       let desired: 'idle' | 'walk' | 'run' = 'idle';
       if (speedRatio > 0.72 && rig.actions.run) desired = 'run';
       else if (speedRatio > 0.12 && rig.actions.walk) desired = 'walk';
@@ -214,8 +219,10 @@ export async function createRealisticCharacterRig(
         rig.actions.run.timeScale = Math.max(0.85, Math.min(1.45, speedRatio * 1.1));
       }
       mixer.update(dt);
+      propPose.update(dt, displayPropPose, speedRatio);
     },
     dispose() {
+      propPose.restore();
       mixer.stopAllAction();
       for (const m of clonedMaterials) {
         m.dispose();
