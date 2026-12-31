@@ -10,7 +10,12 @@ export type GameScreen =
 export type ArmoryTab = 'operative' | 'weapons' | 'armor';
 
 export type WeaponId = 'rifle' | 'shotgun' | 'smg' | 'plasma' | 'minigun';
-export type OperativeId = 'vanguard' | 'specter' | 'juggernaut';
+export type OperativeId = 'vanguard' | 'specter' | 'juggernaut' | 'survivor-lis' | 'survivor-matt' | 'survivor-sam' | 'survivor-shaun';
+export type HeroSkillId = 'vitality' | 'guard' | 'mobility' | 'stamina' | 'recovery' | 'focus';
+export interface HeroProgress {
+  xp: number;
+  skills: Record<HeroSkillId, number>;
+}
 export type ArmorUpgradeId = 'plating' | 'shield' | 'servos' | 'ordnance';
 export type EnemyKind = 'crawler' | 'stalker' | 'spitter' | 'brute' | 'boss';
 export type MissionType = 'campaign' | 'boss' | 'freeroam';
@@ -133,6 +138,10 @@ export interface WeaponUpgradeState {
 
 export interface SaveData {
   credits: number;
+  /** Progress is per hero; optional for 0.8.0 backwards compatibility. */
+  heroProgress?: Partial<Record<OperativeId, HeroProgress>>;
+  homeTier?: number;
+  aftermath?: import('./aftermathStory').AftermathState;
   totalKills: number;
   bestScore: number;
   selectedOperative: OperativeId;
@@ -183,6 +192,11 @@ export interface WorldRoadSummary {
 }
 
 export interface HudSnapshot {
+  heroLevel?: number;
+  heroXp?: number;
+  homeTier?: number;
+  homeLocation?: {x:number;z:number}|null;
+  companionSignal?: string|null;
   aiEnabled: boolean;
   aiStatus: string;
   fieldAid: number;

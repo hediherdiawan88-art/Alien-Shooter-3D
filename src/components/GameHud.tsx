@@ -101,7 +101,7 @@ export function GameHud({
         <div className="sector-objective" aria-label="Status misi">
           <div className="sector-objective-title" title={missionTitle+' · '+hud.currentZoneName}>{hud.currentZoneName || missionTitle}</div>
           <div className="sector-objective-stats font-mono-num">
-            <span title={objective}>{objective}</span><span className="sector-dot">·</span>
+            <span title={objective}>{objective}</span>{hud.heroLevel!==undefined&&<span style={{color:'#7dd3fc'}}>Lv {hud.heroLevel}</span>}<span className="sector-dot">·</span>
             <span title={hud.kills+' eliminasi'}><Skull size={10}/>{hud.kills}</span>
             <span className="sector-objective-time">{formatTime(hud.elapsedTime)}{hud.weatherLabel?' · '+hud.weatherLabel:''}</span>
           </div>
@@ -215,6 +215,7 @@ export function GameHud({
                 if(!z)return null;
                 return <rect key={'rm'+room} x={radarHalf-20*radarScale} y={radarHalf+z[0]*radarScale} width={40*radarScale} height={(z[1]-z[0])*radarScale} fill={hud.bunkerStatus?.safe?.includes(room)?'#34d399':'#38bdf8'} opacity=".14" stroke="#64748b" strokeWidth=".6"/>;
               })}
+              {hud.homeLocation&&<rect x={radarHalf+hud.homeLocation.x*radarScale-4} y={radarHalf+hud.homeLocation.z*radarScale-4} width="8" height="8" rx="2" fill="none" stroke="#34d399" strokeWidth="2"/>}
               {hud.bunkerStatus?.labEntry&&<rect x={radarHalf+hud.bunkerStatus.labEntry.x*radarScale-3.5} y={radarHalf+hud.bunkerStatus.labEntry.z*radarScale-3.5} width="7" height="7" rx="1" fill="none" stroke="#c4b5fd" strokeWidth="1.8"/>}
               {hud.bunkerStatus&&<><rect x={radarHalf+hud.bunkerStatus.exit.x*radarScale-4} y={radarHalf+hud.bunkerStatus.exit.z*radarScale-4} width="8" height="8" rx="2" fill="none" stroke="#7dd3fc" strokeWidth="2"/>{hud.bunkerStatus.generator&&<circle cx={radarHalf+hud.bunkerStatus.generator.x*radarScale} cy={radarHalf+hud.bunkerStatus.generator.z*radarScale} r="4" fill="none" stroke="#fbbf24" strokeWidth="1.8"/>}</>}
               {hud.ruinStatus && !hud.bunkerStatus?.inside && <><circle cx={radarHalf} cy={radarHalf} r="3" fill="#34d399"/><rect x={radarHalf+hud.ruinStatus.entry.x*radarScale-3} y={radarHalf+hud.ruinStatus.entry.z*radarScale-3} width="6" height="6" rx="1" fill="none" stroke="#34d399" strokeWidth="1.7"/></>}

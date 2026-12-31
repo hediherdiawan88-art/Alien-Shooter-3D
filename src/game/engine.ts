@@ -5,6 +5,11 @@ import { buildRuin, chooseRuin, containsRuin, toWorld, toLocal, resolveRuinMove,
 import { CinematicScatter } from './cinematicScatter';
 import {addDeepProp} from './deepProps';
 import {DeepRain,sectorWeather} from './deepWeather';
+import {createAftermathFence,createAftermathScreen,decorateAftermathVehicle,type AftermathArt} from './aftermathObjects';
+import {AftermathHome,HOME_TIER_LABELS} from './aftermathHome';
+import {getHeroLevel,getHeroProgress} from './progression';
+import {enemyEvolution} from './enemyEvolution';
+import {afterMathDifficulty,bossNameForMission,styleAftermathWorld} from './aftermathStory';
 import {loadDeepActor,preloadDeepActors,type DeepActorKind} from './deepActors';
 import { decideCompanion, nextRoam, type CompanionDecision, type Point } from './survivorAi';
 import { preloadAlienAssets, makeArtistAlien, attachArtistAlien, alienAssetReady, type ArtistAlien } from './alienAssets';
@@ -73,12 +78,16 @@ const _raycaster = new THREE.Raycaster();
 const _ndc = new THREE.Vector2();
 const _groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
+interface ReactiveScenery {
+  kind:'fence'|'screen'|'vehicle';hp:number;maxHp:number;art:AftermathArt;collider:ObstacleCollider;
+}
 interface ObstacleCollider {
   x: number;
   z: number;
   radius: number;
   art?:THREE.Group;
   surface?:SurfaceKind;
+  reactive?:ReactiveScenery;
 }
 
 interface BarrelEntity {
@@ -228,6 +237,7 @@ export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onMissionEnd: (result: MissionResult) => void;
   onContextLost: () => void;
+  onHeroXp?: (amount:number)=>void;
 }
 
 const isSoftwareWebGL = (() => {
@@ -373,6 +383,8 @@ export class SectorZeroEngine {
 
   // Dynamic world entities
   private obstacles: ObstacleCollider[] = [];
+  private reactiveScenery:ReactiveScenery[]=[];
+  private aftermathHome:AftermathHome|null=null;
   private barrels: BarrelEntity[] = [];
   private breakables: BreakableEntity[] = [];
   private nests: NestEntity[] = [];
@@ -579,6 +591,13 @@ export class SectorZeroEngine {
     const opChanged = nextSave.selectedOperative !== this.save.selectedOperative;
     const weaponChanged = nextSave.selectedWeapon !== this.save.selectedWeapon;
     this.save = structuredClone(nextSave);
+    if(this.mode==='playing'||this.mode==='paused'){
+      const stats=computePlayerStats(this.save);
+      this.playerHp=Math.min(stats.maxHp,this.playerHp+Math.max(0,stats.maxHp-this.playerMaxHp));
+      this.playerShield=Math.min(stats.maxShield,this.playerShield+Math.max(0,stats.maxShield-this.playerMaxShield));
+      this.playerMaxHp=stats.maxHp;this.playerMaxShield=stats.maxShield;
+      this.aftermathHome?.setTier(this.save.homeTier??0);
+    }
     this.audio.setSettings(nextSave.soundEnabled, nextSave.musicEnabled);
 
     if (this.mode === 'showcase' && (opChanged || weaponChanged)) {
@@ -824,7 +843,7 @@ export class SectorZeroEngine {
       this.spawnFreeRoamNestsFromWaypoints();
       this.freeRoamSpawnTimer = 2.0;
     } else if (this.mission.type === 'boss') {
-      this.showBanner('PERINGATAN · MATRIARCH LEVIATHAN');
+      this.showBanner('PERINGATAN · '+bossNameForMission(this.mission.id).toUpperCase());
       this.spawnEnemy('boss', 0, -18);
       this.audio.playBossRoar();
       this.queueWave(0);
@@ -885,6 +904,8 @@ export class SectorZeroEngine {
 
   private clearDynamicScene() {
     this.resetBunkerAreas();
+    this.aftermathHome?.dispose();this.aftermathHome=null;
+    for(const x of this.reactiveScenery??[])x.art.dispose();this.reactiveScenery=[];
     this.rainVisual?.dispose();this.rainVisual=null;this.weatherClock=0;this.weatherLabel='SIANG';
     this.clearEncounter();this.clearBossEffects();
     this.ruinVisual?.dispose();this.ruinVisual=null;this.ruinPlan=null;this.ruinAvoid=[];this.ruinEntered=false;this.ruinRewarded=false;this.ruinActors=[];this.indoors=false;
@@ -1071,12 +1092,25 @@ export class SectorZeroEngine {
     this.applyBiomeAtmosphere(mission);
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     const layout=mission.type==='boss'?null:generateInterconnectedWorld(Math.floor(Math.random()*999999)+1,this.arenaRadius,mission.type==='freeroam');
+    if(layout)styleAftermathWorld(layout,mission.id);
     if(mission.type==='freeroam'&&layout){
       const city=layout.zones.find(z=>z.id==='city')!;
       this.ruinPlan=chooseRuin(city,this.arenaRadius);
       const plan=this.ruinPlan;this.ruinAvoid=wallCircles(plan);
       layout.props=layout.props.filter(p=>!containsRuin(plan,p,p.colliderRadius+2));
       layout.breakables=layout.breakables.filter(b=>!containsRuin(plan,b,3));
+      const candidates=Array.from({length:16},(_,i)=>({x:Math.cos(i*Math.PI/8)*20,z:Math.sin(i*Math.PI/8)*20}));
+      const laneDistance=(v:Point,r:{ax:number;az:number;bx:number;bz:number})=>{
+        const dx=r.bx-r.ax,dz=r.bz-r.az,t=THREE.MathUtils.clamp(((v.x-r.ax)*dx+(v.z-r.az)*dz)/(dx*dx+dz*dz||1),0,1);
+        return Math.hypot(v.x-r.ax-t*dx,v.z-r.az-t*dz);
+      };
+      const home=candidates.filter(v=>!containsRuin(plan,v,10)).sort((a,b)=>Math.min(...layout.roads.map(r=>laneDistance(b,r)))-Math.min(...layout.roads.map(r=>laneDistance(a,r))))[0];
+      if(home){
+        layout.props=layout.props.filter(p=>Math.hypot(p.x-home.x,p.z-home.z)>11+p.colliderRadius);
+        layout.breakables=layout.breakables.filter(p=>Math.hypot(p.x-home.x,p.z-home.z)>11);
+        this.aftermathHome=new AftermathHome({x:home.x,z:home.z,y:this.groundHeightAt(home.x,home.z),tier:this.save.homeTier??0,lowDetail:isSoftwareWebGL,groundHeightAt:(x,z)=>this.groundHeightAt(x,z)});
+        this.worldGroup.add(this.aftermathHome.group);
+      }
     }
 
     // Extended undulating outdoor terrain (never a floating box!)
@@ -1325,7 +1359,12 @@ export class SectorZeroEngine {
       }else{
         this.worldGroup.add(mesh);
         const surface:SurfaceKind=p.kind.startsWith('tree')?'tree':p.kind.startsWith('car')?'vehicle':p.kind==='building'||p.kind==='warehouse'?'building':'generic';
-        this.obstacles.push({x:p.x,z:p.z,radius:p.colliderRadius,art:mesh,surface});
+        const collider:ObstacleCollider={x:p.x,z:p.z,radius:p.colliderRadius,art:mesh,surface};
+        if(p.kind.startsWith('car')){
+          const visual=decorateAftermathVehicle(mesh,{seed:p.variant+13});
+          collider.art=visual.group;
+          this.registerReactive('vehicle',visual,collider,120);
+        }else this.obstacles.push(collider);
       }
     }
 
@@ -1359,6 +1398,27 @@ export class SectorZeroEngine {
           mesh,
         });
       }
+    });
+
+    // Fictional destructible roadside scenery, off the traversable centerline.
+    const usedReactive:Point[]=[];
+    const placeRoadside=(kind:'screen'|'fence',x:number,z:number,yaw:number,seed:number)=>{
+      if(Math.hypot(x,z)>this.arenaRadius-5||Math.hypot(x,z)<11||
+        (this.ruinPlan&&containsRuin(this.ruinPlan,{x,z},5))||
+        (this.aftermathHome&&Math.hypot(x-this.aftermathHome.group.position.x,z-this.aftermathHome.group.position.z)<11)||
+        this.obstacles.some(o=>Math.hypot(o.x-x,o.z-z)<o.radius+2.2)||
+        usedReactive.some(o=>Math.hypot(o.x-x,o.z-z)<4))return;
+      const art=kind==='fence'?createAftermathFence({width:3.2,height:2.5,seed}):createAftermathScreen({width:2.8,height:1.6,seed});
+      art.group.position.set(x,this.groundHeightAt(x,z),z);art.group.rotation.y=yaw;this.worldGroup.add(art.group);
+      this.registerReactive(kind,art,{x,z,radius:kind==='fence'?1.5:1.15,art:art.group,surface:'generic'},kind==='fence'?48:60);
+      usedReactive.push({x,z});
+    };
+    layout.roads.slice(0,14).forEach((r,i)=>{
+      const dx=r.bx-r.ax,dz=r.bz-r.az,len=Math.hypot(dx,dz)||1,ox=dz/len*5.4,oz=-dx/len*5.4;
+      const x=r.ax+dx*.57,z=r.az+dz*.57,yaw=Math.atan2(-dz,dx);
+      placeRoadside('screen',x+ox,z+oz,yaw,i*43+11);
+      placeRoadside('fence',x-ox,z-oz,yaw,i*41+9);
+      if(i%2===0)placeRoadside('fence',x-ox+dx/len*4,z-oz+dz/len*4,yaw,i*47+23);
     });
 
     // Build glowing checkpoint beacons & animated directional chevrons along the ordered mission route!
@@ -1613,6 +1673,11 @@ export class SectorZeroEngine {
       damage = Math.round(damage * (1 + (mNum - 1) * 0.12));
     }
 
+    const level=getHeroLevel(this.save);
+    const evolution=enemyEvolution(level,0,elite==='Raja Abyssal');
+    const storyScale=afterMathDifficulty(this.save,this.mission.id);
+    hp=Math.round(hp*evolution.hp*storyScale);damage=Math.round(damage*evolution.damage*Math.min(1.6,storyScale));
+    speed*=evolution.pace;scoreValue=Math.round(scoreValue*evolution.reward);creditValue=Math.round(creditValue*evolution.reward);
     if(elite){
       radius*=1.45;hp=Math.round(hp*2.8);speed*=.84;damage=Math.round(damage*1.25);
       scoreValue*=4;creditValue*=4;shadowSize*=1.45;
@@ -1693,8 +1758,9 @@ export class SectorZeroEngine {
     if(this.mission.type==='boss'||this.indoors||this.bunkerActive||this.missionFinishPending||this.enemies.some(e=>e.elite)||this.encounter?.kind==='elite')return;
     this.eliteTimer-=dt;
     if(this.eliteTimer>0||this.enemies.length>=23)return;
-    const variants=[{name:'Raja Venom',asset:'elite' as const,kind:'brute' as const},{name:'Ratu Vesper',asset:'overlord' as const,kind:'spitter' as const},{name:'Raja Obsidian',asset:'brute' as const,kind:'brute' as const}].filter(v=>alienAssetReady(v.asset));
+    const variants:{name:string;asset:'elite'|'overlord'|'brute';kind:EnemyKind}[]=[{name:'Raja Venom',asset:'elite' as const,kind:'brute' as const},{name:'Ratu Vesper',asset:'overlord' as const,kind:'spitter' as const},{name:'Raja Obsidian',asset:'brute' as const,kind:'brute' as const}].filter(v=>alienAssetReady(v.asset));
     if(!variants.length){this.eliteTimer=2;return;}
+    if(getHeroLevel(this.save)>=4&&alienAssetReady('overlord'))variants.push({name:'Raja Abyssal',asset:'overlord',kind:'brute'});
     const v=variants[Math.floor(Math.random()*variants.length)];
     for(let n=0;n<24;n++){
       const a=Math.random()*Math.PI*2,r=17+Math.random()*11;
@@ -1979,6 +2045,7 @@ export class SectorZeroEngine {
       }
     }
 
+    for(const obj of this.reactiveScenery??[])if(obj.hp>0&&Math.hypot(obj.collider.x-x,obj.collider.z-z)<radius)this.damageReactive(obj,damage);
     // Break nearby destructible crates / bio-pods / scrap boxes
     for (const br of this.breakables) {
       if (!br.alive) continue;
@@ -1995,6 +2062,20 @@ export class SectorZeroEngine {
     this.triggerExplosion(b.x, b.z, 7.2, 220, '#ff5500');
   }
 
+  private registerReactive(kind:ReactiveScenery['kind'],art:AftermathArt,collider:ObstacleCollider,maxHp:number){
+    const o:ReactiveScenery={kind,art,collider,hp:maxHp,maxHp};collider.reactive=o;
+    this.reactiveScenery.push(o);this.obstacles.push(collider);
+  }
+  private damageReactive(o:ReactiveScenery,amount:number){
+    if(o.hp<=0)return;
+    o.hp=Math.max(0,o.hp-Math.max(0,amount));
+    o.art.update(0,o.hp/o.maxHp,true);
+    if(o.hp===0){
+      this.breakablesBroken++;this.score+=45;
+      if(o.kind!=='vehicle')this.obstacles=this.obstacles.filter(c=>c!==o.collider);
+      this.spawnParticles(o.collider.x,this.groundHeightAt(o.collider.x,o.collider.z)+.5,o.collider.z,'#a5adb5',10,5,.38);
+    }
+  }
   private damageBreakable(br: BreakableEntity, dmg: number) {
     if (!br.alive) return;
     br.hp -= dmg;
@@ -2120,6 +2201,7 @@ export class SectorZeroEngine {
     if (idx !== -1) this.enemies.splice(idx, 1);
 
     this.kills += 1;
+    this.callbacks?.onHeroXp?.(enemy.kind==='boss'?150:enemy.elite?60:enemy.kind==='brute'?20:10);
     this.comboCount += 1;
     this.comboTimer = 3.2;
     const comboBonus = Math.min(2.0, 1 + Math.floor(this.comboCount / 5) * 0.15);
@@ -2686,6 +2768,15 @@ export class SectorZeroEngine {
     this.sunLight.target.position.set(this.playerX, py, this.playerZ);
 
     this.updateDeepWeather(dt);
+    for(const o of this.reactiveScenery??[])o.art.update(dt,o.hp/o.maxHp,true);
+    if(!this.bunkerActive&&this.aftermathHome){
+      this.aftermathHome.update(dt,{x:this.playerX,z:this.playerZ,y:this.groundHeightAt(this.playerX,this.playerZ)},this.pickups);
+      const h=this.aftermathHome.group.position;
+      if(Math.hypot(h.x-this.playerX,h.z-this.playerZ)<8)this.currentZoneName=HOME_TIER_LABELS[Math.min(2,this.save.homeTier??0)];
+      if(Math.hypot(h.x-this.playerX,h.z-this.playerZ)<5.5&&!this.enemies.some(e=>Math.hypot(e.x-this.playerX,e.z-this.playerZ)<11)){
+        this.playerHp=Math.min(this.playerMaxHp,this.playerHp+dt*(3+(this.save.homeTier??0)*2));
+      }
+    }
     this.updateWorldEvents(dt);
     this.spawnRandomElite(dt);
     // Wave / Free Roam spawner logic
@@ -2779,7 +2870,7 @@ export class SectorZeroEngine {
     const world=[...this.worldGroup.children],entities=this.entityGroup.children.filter(o=>o!==this.playerRig?.root&&o!==this.playerShadow);
     const fx=this.fxGroup.children.filter(o=>o!==this.cinematicScatter.mesh&&o.name!=='Cosmetic environmental impacts');
     world.forEach(o=>o.removeFromParent());entities.forEach(o=>o.removeFromParent());fx.forEach(o=>o.removeFromParent());
-    return {world,entities,fx,obstacles:this.obstacles,barrels:this.barrels,breakables:this.breakables,nests:this.nests,enemies:this.enemies,pickups:this.pickups,decals:this.decals,
+    return {world,entities,fx,obstacles:this.obstacles,reactiveScenery:this.reactiveScenery,barrels:this.barrels,breakables:this.breakables,nests:this.nests,enemies:this.enemies,pickups:this.pickups,decals:this.decals,
       towerBeacons:this.towerBeacons,dustPoints:this.dustPoints,layout:this.worldLayout,waypointBeacons:this.waypointBeacons,pathChevrons:this.pathChevrons,homeArrows:this.homeArrows,
       ruinPlan:this.ruinPlan,ruinVisual:this.ruinVisual,ruinAvoid:this.ruinAvoid,ruinEntered:this.ruinEntered,ruinRewarded:this.ruinRewarded,ruinActors:this.ruinActors,indoors:this.indoors,
       encounter:this.encounter,arenaRadius:this.arenaRadius};
@@ -2787,7 +2878,7 @@ export class SectorZeroEngine {
 
   private restoreArea(a:NonNullable<SectorZeroEngine['outdoorArea']>){
     if(a.world.length)this.worldGroup.add(...a.world);if(a.entities.length)this.entityGroup.add(...a.entities);if(a.fx.length)this.fxGroup.add(...a.fx);
-    this.obstacles=a.obstacles;this.barrels=a.barrels;this.breakables=a.breakables;this.nests=a.nests;this.enemies=a.enemies;this.pickups=a.pickups;this.decals=a.decals;
+    this.obstacles=a.obstacles;this.reactiveScenery=a.reactiveScenery??[];this.barrels=a.barrels;this.breakables=a.breakables;this.nests=a.nests;this.enemies=a.enemies;this.pickups=a.pickups;this.decals=a.decals;
     this.towerBeacons=a.towerBeacons;this.dustPoints=a.dustPoints;this.worldLayout=a.layout;this.waypointBeacons=a.waypointBeacons;this.pathChevrons=a.pathChevrons;this.homeArrows=a.homeArrows;
     this.ruinPlan=a.ruinPlan;this.ruinVisual=a.ruinVisual;this.ruinAvoid=a.ruinAvoid;this.ruinEntered=a.ruinEntered;this.ruinRewarded=a.ruinRewarded;this.ruinActors=a.ruinActors;this.indoors=a.indoors;
     this.encounter=a.encounter;this.arenaRadius=a.arenaRadius;
@@ -2814,7 +2905,7 @@ export class SectorZeroEngine {
     this.outdoorArea=this.takeArea();this.bunkerActive=true;
     if(this.bunkerArea){this.restoreArea(this.bunkerArea);this.bunkerArea=null;}
     else{
-      this.obstacles=[];this.barrels=[];this.breakables=[];this.nests=[];this.enemies=[];this.pickups=[];this.decals=[];
+      this.obstacles=[];this.reactiveScenery=[];this.barrels=[];this.breakables=[];this.nests=[];this.enemies=[];this.pickups=[];this.decals=[];
       this.towerBeacons=[];this.dustPoints=null;this.worldLayout=null;this.waypointBeacons=[];this.pathChevrons=[];this.homeArrows=[];this.encounter=null;
       this.arenaRadius=45;this.ruinPlan={x:0,z:0,yaw:0,bunker:true};this.ruinAvoid=wallCircles(this.ruinPlan);
       this.ruinEntered=true;this.ruinRewarded=false;this.ruinActors=[];this.indoors=true;
@@ -2836,7 +2927,7 @@ export class SectorZeroEngine {
     this.bunkerArea=this.takeArea();this.labActive=true;
     if(this.labArea){this.restoreArea(this.labArea);this.labArea=null;}
     else{
-      this.obstacles=[];this.barrels=[];this.breakables=[];this.nests=[];this.enemies=[];this.pickups=[];this.decals=[];
+      this.obstacles=[];this.reactiveScenery=[];this.barrels=[];this.breakables=[];this.nests=[];this.enemies=[];this.pickups=[];this.decals=[];
       this.towerBeacons=[];this.dustPoints=null;this.worldLayout=null;this.waypointBeacons=[];this.pathChevrons=[];this.homeArrows=[];this.encounter=null;
       this.arenaRadius=45;this.ruinPlan={x:0,z:0,yaw:0,bunker:true,lab:true};this.ruinAvoid=wallCircles(this.ruinPlan);
       this.ruinEntered=true;this.ruinRewarded=false;this.ruinActors=[];this.indoors=true;
@@ -3218,6 +3309,7 @@ export class SectorZeroEngine {
             if (!b.fromEnemy) {
               const isNest = this.nests.some(n => n.alive && Math.hypot(n.x-obs.x,n.z-obs.z)<0.4);
               this.audio.playImpact(isNest ? 'creature' : 'metal', false, Math.hypot(b.x-this.playerX,b.z-this.playerZ), (b.x-this.playerX)/20);
+              if(obs.reactive)this.damageReactive(obs.reactive,b.damage);
               // Check if obstacle is actually an alien nest
               for (const nest of this.nests) {
                 if (nest.alive && Math.hypot(nest.x - obs.x, nest.z - obs.z) < 0.4) {
@@ -3426,6 +3518,8 @@ export class SectorZeroEngine {
     const wpDist = activeWp ? Math.round(Math.hypot(activeWp.x - this.playerX, activeWp.z - this.playerZ)) : 0;
 
     this.callbacks.onHudUpdate({
+      heroLevel:getHeroLevel(this.save),heroXp:getHeroProgress(this.save).xp,homeTier:this.save.homeTier??0,
+      homeLocation:!this.bunkerActive&&this.aftermathHome?{x:this.aftermathHome.group.position.x,z:this.aftermathHome.group.position.z}:null,
       aiEnabled:this.aiEnabled,
       aiStatus:this.aiEnabled?(this.moveTouch.held?'MANUAL · AI FIRE':this.fieldAidStatus>0?'HEALING':this.aiDecision.status):'AI OFF',
       fieldAid:this.fieldAid,
@@ -3455,7 +3549,7 @@ export class SectorZeroEngine {
       enemiesRemaining: totalRemaining,
       nestsDestroyed: (this.outdoorArea?.nests??this.nests).filter(n=>!n.alive).length,
       totalNests: (this.outdoorArea?.nests??this.nests).length,
-      bossName: this.bossEntity ? 'Matriarch Leviathan' : null,
+      bossName: this.bossEntity ? bossNameForMission(this.mission.id) : null,
       bossHp: this.bossEntity ? Math.max(0, Math.round(this.bossEntity.hp)) : 0,
       bossMaxHp: this.bossEntity ? this.bossEntity.maxHp : 1,
       bossPhase: this.bossEntity ? this.bossEntity.phase : 1,
@@ -3662,6 +3756,7 @@ export class SectorZeroEngine {
     }
 
     this.clearEncounter();this.clearBossEffects();this.ruinVisual?.dispose();
+    this.aftermathHome?.dispose();this.aftermathHome=null;for(const x of this.reactiveScenery??[])x.art.dispose();this.reactiveScenery=[];
     this.rainVisual?.dispose();this.rainVisual=null;
     this.surfaceImpact.dispose();
     this.cinematicScatter.dispose();

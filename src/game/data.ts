@@ -1,3 +1,4 @@
+import { AFTERMATH_MISSIONS, DEFAULT_AFTER_MATH } from './aftermathStory';
 import type {
   ArmorUpgradeDef,
   ArmorUpgradeId,
@@ -89,6 +90,38 @@ export const OPERATIVES: OperativeDef[] = [
       shieldLabel: 94,
       critLabel: 40,
     },
+  },
+  {
+    id: 'survivor-lis', name: 'Lis', callsign: 'Lifeline', role: 'Penyintas Medis',
+    description: 'Veteran penyelamat dari bunker, pulih lebih cepat dengan regenerasi perisai yang luar biasa.',
+    unlockCost: 180, baseHp: 132, baseShield: 82, baseSpeed: 10.7, critBonus: .09,
+    armorDamageReduction: .09, shieldRegenRate: 23,
+    colors: { primary:'#6d796f', secondary:'#374151', visor:'#34d399', accent:'#10b981'},
+    stats: {hpLabel:75, speedLabel:73, shieldLabel:91, critLabel:55},
+  },
+  {
+    id: 'survivor-matt', name: 'Matt', callsign: 'Trailblazer', role: 'Penjelajah Lincah',
+    description: 'Melewati jalanan terinfeksi dengan gesit; kecepatan menjadi keunggulan utama.',
+    unlockCost: 220, baseHp: 106, baseShield: 68, baseSpeed: 13.1, critBonus: .17,
+    armorDamageReduction: .06, shieldRegenRate: 16,
+    colors: { primary:'#475569', secondary:'#353c46', visor:'#38bdf8', accent:'#0ea5e9'},
+    stats: {hpLabel:61, speedLabel:100, shieldLabel:76, critLabel:77},
+  },
+  {
+    id: 'survivor-sam', name: 'Sam', callsign: 'Sentinel', role: 'Pelindung Tim',
+    description: 'Penyintas tangguh yang menjaga pertahanan, dengan nyawa dan perlindungan ekstra.',
+    unlockCost: 280, baseHp: 158, baseShield: 94, baseSpeed: 10.1, critBonus: .06,
+    armorDamageReduction: .19, shieldRegenRate: 16,
+    colors: { primary:'#64748b', secondary:'#303c49', visor:'#a78bfa', accent:'#8b5cf6'},
+    stats: {hpLabel:90, speedLabel:66, shieldLabel:98, critLabel:43},
+  },
+  {
+    id: 'survivor-shaun', name: 'Shaun', callsign: 'Fortune', role: 'Pencari Suplai',
+    description: 'Penjelajah gudang dan sisa kota, dengan jangkauan koleksi suplai yang lebih luas.',
+    unlockCost: 240, baseHp: 122, baseShield: 78, baseSpeed: 11.3, critBonus: .13,
+    armorDamageReduction: .08, shieldRegenRate: 17,
+    colors: { primary:'#78716c', secondary:'#44403c', visor:'#fbbf24', accent:'#d97706'},
+    stats: {hpLabel:69, speedLabel:82, shieldLabel:88, critLabel:65},
   },
 ];
 
@@ -505,10 +538,14 @@ export const MISSIONS: MissionDef[] = [
       exposure: 1.12,
     },
   },
+  ...AFTERMATH_MISSIONS,
 ];
 
 export const DEFAULT_SAVE: SaveData = {
   credits: 350,
+  heroProgress: {},
+  homeTier: 0,
+  aftermath: structuredClone(DEFAULT_AFTER_MATH),
   totalKills: 0,
   bestScore: 0,
   selectedOperative: 'vanguard',

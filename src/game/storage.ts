@@ -1,4 +1,6 @@
-import { ARMOR_UPGRADES, DEFAULT_SAVE, getOperative, getWeapon } from './data';
+import { ARMOR_UPGRADES, DEFAULT_SAVE, getOperative, getWeapon, OPERATIVES } from './data';
+import { getHeroLevel, getHeroProgress, migrateHeroProgress } from './progression';
+import { normalizeAftermath, relicBonuses } from './aftermathStory';
 import type {
   ArmorUpgradeId,
   ComputedWeaponStats,
@@ -13,9 +15,14 @@ export function loadSaveData(): SaveData {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return structuredClone(DEFAULT_SAVE);
     const parsed = JSON.parse(raw) as Partial<SaveData>;
+    const selectedOperative = OPERATIVES.some(o=>o.id===parsed.selectedOperative) ? parsed.selectedOperative! : DEFAULT_SAVE.selectedOperative;
     return {
       ...structuredClone(DEFAULT_SAVE),
       ...parsed,
+      selectedOperative,
+      homeTier: typeof parsed.homeTier==='number'&&Number.isFinite(parsed.homeTier)?Math.max(0,Math.min(2,Math.floor(parsed.homeTier))):0,
+      aftermath: normalizeAftermath(parsed.aftermath),
+      heroProgress: migrateHeroProgress({heroProgress:parsed.heroProgress,selectedOperative,totalKills:parsed.totalKills??0}),
       weaponUpgrades: {
         ...structuredClone(DEFAULT_SAVE.weaponUpgrades),
         ...(parsed.weaponUpgrades ?? {}),
@@ -83,18 +90,21 @@ export function computePlayerStats(save: SaveData) {
   const shield = save.armorUpgrades.shield ?? 1;
   const servos = save.armorUpgrades.servos ?? 1;
   const ordnance = save.armorUpgrades.ordnance ?? 1;
+  const level=getHeroLevel(save), skills=getHeroProgress(save).skills;
+  const levelBonus=level-1;
+  const relics=relicBonuses(save.aftermath);
 
   return {
-    maxHp: Math.round(op.baseHp + (plating - 1) * 25),
-    damageReduction: Math.min(0.55, op.armorDamageReduction + (plating - 1) * 0.04),
-    maxShield: Math.round(op.baseShield + (shield - 1) * 22),
-    shieldRegenRate: op.shieldRegenRate * (1 + (shield - 1) * 0.2),
-    moveSpeed: op.baseSpeed * (1 + (servos - 1) * 0.06),
-    dashCooldown: Math.max(1.2, 2.8 * (1 - (servos - 1) * 0.1)),
-    critChance: Math.min(0.6, op.critBonus),
+    maxHp: Math.round(op.baseHp + (plating - 1) * 25 + levelBonus*3 + skills.vitality*12 + relics.hp),
+    damageReduction: Math.min(0.62, op.armorDamageReduction + (plating - 1) * 0.04 + skills.guard*.012),
+    maxShield: Math.round(op.baseShield + (shield - 1) * 22 + levelBonus*2 + skills.guard*9 + relics.shield),
+    shieldRegenRate: op.shieldRegenRate * (1 + (shield - 1) * 0.2 + skills.recovery*.06),
+    moveSpeed: op.baseSpeed * (1 + (servos - 1) * 0.06 + skills.mobility*.02 + Math.min(.15,levelBonus*.0025) + relics.speed),
+    dashCooldown: Math.max(.9, 2.8 * (1 - (servos - 1) * 0.1 - skills.stamina*.035)),
+    critChance: Math.min(0.6, op.critBonus + skills.focus*.012),
     maxGrenades: 2 + Math.floor((ordnance - 1) / 2),
     grenadeDamage: Math.round(145 * (1 + (ordnance - 1) * 0.25)),
     grenadeRadius: 6.2 + (ordnance - 1) * 0.5,
-    pickupMagnetRange: 4.5 + (ordnance - 1) * 1.1,
+    pickupMagnetRange: 4.5 + (ordnance - 1) * 1.1 + (op.id==='survivor-shaun'?1.8:0),
   };
 }

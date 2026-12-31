@@ -13,7 +13,9 @@ import {
 import { ArmoryPanel } from './components/ArmoryPanel';
 import { GameHud } from './components/GameHud';
 import { MissionSelectPanel } from './components/MissionSelectPanel';
-import { getMission, getOperative, getWeapon } from './game/data';
+import { getMission, getOperative, getWeapon, MISSIONS } from './game/data';
+import { awardHeroXp, getHeroLevel, upgradeHeroSkill } from './game/progression';
+import { canStartMission, applyAftermathResult, beginNewGamePlus } from './game/aftermathStory';
 import { SectorZeroEngine } from './game/engine';
 import {
   getArmorUpgradeCost,
@@ -26,6 +28,7 @@ import type {
   ArmoryTab,
   GameScreen,
   HudSnapshot,
+  HeroSkillId,
   MissionResult,
   OperativeId,
   SaveData,
@@ -49,12 +52,14 @@ export default function App() {
   saveRef.current = save;
 
   const updateSave = useCallback((updater: (prev: SaveData) => SaveData) => {
-    setSave((prev) => {
-      const next = updater(prev);
-      persistSaveData(next);
-      engineRef.current?.updateSave(next);
-      return next;
-    });
+    // Do not persist inside a React state updater (which may be replayed).
+    // The ref also holds XP awarded for several eliminations in one frame.
+    const next=updater(saveRef.current);
+    if(next===saveRef.current)return;
+    saveRef.current=next;
+    persistSaveData(next);
+    engineRef.current?.updateSave(next);
+    setSave(next);
   }, []);
 
   const handleMissionEnd = useCallback(
@@ -66,13 +71,14 @@ export default function App() {
           result.victory && !result.isFreeRoam && !prev.completedMissions.includes(result.missionId)
             ? [...prev.completedMissions, result.missionId]
             : prev.completedMissions;
-        return {
+        const next:SaveData={
           ...prev,
           credits: totalCredits,
           totalKills: prev.totalKills + result.kills,
           bestScore: Math.max(prev.bestScore, result.score),
           completedMissions: completed,
         };
+        return applyAftermathResult(result.victory?awardHeroXp(next,next.selectedOperative,result.isFreeRoam?70:120):next,result);
       });
       setScreen(result.victory ? 'victory' : 'defeat');
     },
@@ -86,6 +92,7 @@ export default function App() {
 
     const engine = new SectorZeroEngine(el, saveRef.current, {
       onHudUpdate: (snap) => setHud(snap),
+      onHeroXp: (amount:number)=>updateSave(prev=>awardHeroXp(prev,prev.selectedOperative,amount)),
       onMissionEnd: handleMissionEnd,
       onContextLost: () => setContextLost(true),
     });
@@ -95,7 +102,7 @@ export default function App() {
       engine.dispose();
       engineRef.current = null;
     };
-  }, [handleMissionEnd]);
+  }, [handleMissionEnd,updateSave]);
 
   // Sync 3D showcase framing when switching between Menu and Armory
   useEffect(() => {
@@ -131,6 +138,7 @@ export default function App() {
   }, [screen]);
 
   const startMission = useCallback((missionId: string) => {
+    if(!canStartMission(saveRef.current,missionId)) return;
     setActiveMissionId(missionId);
     setLastResult(null);
     engineRef.current?.startMission(missionId);
@@ -179,7 +187,7 @@ export default function App() {
   const handleSelectOperative = useCallback(
     (id: OperativeId) => {
       engineRef.current?.playUiSound();
-      updateSave((prev) => ({ ...prev, selectedOperative: id }));
+      updateSave((prev) => prev.unlockedOperatives.includes(id)?{ ...prev, selectedOperative: id }:prev);
     },
     [updateSave]
   );
@@ -275,6 +283,15 @@ export default function App() {
     [updateSave]
   );
 
+  const handleHeroSkill=useCallback((id:OperativeId,skill:HeroSkillId)=>{
+    engineRef.current?.playUiSound();updateSave(prev=>upgradeHeroSkill(prev,id,skill));
+  },[updateSave]);
+  const handleUpgradeHome=useCallback(()=>{
+    engineRef.current?.playUiSound();updateSave(prev=>{
+      const tier=prev.homeTier??0,cost=tier===0?350:700;
+      return tier>=2||prev.credits<cost?prev:{...prev,credits:prev.credits-cost,homeTier:tier+1};
+    });
+  },[updateSave]);
   const currentOp = getOperative(save.selectedOperative);
   const currentWeapon = getWeapon(save.selectedWeapon);
   const activeMission = getMission(activeMissionId);
@@ -328,7 +345,7 @@ export default function App() {
               <span className="mx-2 text-zinc-600">·</span>
               <span className="font-mono-num">{save.totalKills} Eliminasi</span>
               <span className="mx-2 text-zinc-600">·</span>
-              <span className="font-mono-num">{save.completedMissions.length}/5 Misi</span>
+              <span className="font-mono-num">{save.completedMissions.length}/{MISSIONS.filter(m=>m.type!=='freeroam').length} Misi</span>
             </div>
 
             <div className="pointer-events-auto flex items-center gap-2">
@@ -357,20 +374,19 @@ export default function App() {
           {/* Left Hero & Primary Actions */}
           <div className="relative z-10 max-w-lg py-6">
             <div className="text-xs font-medium tracking-wider text-amber-400">
-              {currentOp.name} · {currentWeapon.shortName}
+              {currentOp.name} · Lv {getHeroLevel(save)} · {currentWeapon.shortName}
             </div>
             <h1 className="mt-2 font-display text-5xl font-bold leading-none tracking-tight text-zinc-50 sm:text-6xl">
               SECTOR ZERO
             </h1>
             <p className="mt-3 max-w-md text-sm leading-relaxed text-zinc-300">
-              Tembak-menembak alien 3D dengan pencahayaan taktis, 4 misi kampanye,
-              pertarungan bos Matriarch Leviathan, dan mode Free Roam terbuka.
+              Aftermath · Jelajahi kampanye lanjutan, kembangkan hero dan markas, dan hadapi invasi yang terus berkembang.
             </p>
 
             <div className="pointer-events-auto mt-7 flex flex-col items-start gap-2.5 sm:flex-row sm:flex-wrap">
               <button
                 type="button"
-                onClick={() => startMission('m1-outpost')}
+                onClick={() => startMission(MISSIONS.find(m=>m.type!=='freeroam'&&!save.completedMissions.includes(m.id)&&canStartMission(save,m.id))?.id??'m6-freeroam')}
                 className="flex h-12 items-center gap-2.5 rounded-md bg-amber-500 px-6 text-sm font-bold text-zinc-950 transition-colors hover:bg-amber-400 cursor-pointer whitespace-nowrap"
               >
                 <Play className="h-4 w-4 fill-current" />
@@ -436,6 +452,7 @@ export default function App() {
         <MissionSelectPanel
           save={save}
           onStartMission={startMission}
+          onBeginNewGamePlus={()=>updateSave(beginNewGamePlus)}
           onBack={returnToMenu}
         />
       )}
@@ -456,6 +473,8 @@ export default function App() {
           onToggleLoadout={handleToggleLoadout}
           onUpgradeWeapon={handleUpgradeWeapon}
           onUpgradeArmor={handleUpgradeArmor}
+          onUpgradeHeroSkill={handleHeroSkill}
+          onUpgradeHome={handleUpgradeHome}
           onBack={returnToMenu}
         />
       )}

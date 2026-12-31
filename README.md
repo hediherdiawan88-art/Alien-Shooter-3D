@@ -71,3 +71,11 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - Three.Quarks 0.18.0, MIT, adds bounded cosmetic dust, steam, glow and electric sparks, with a reduced emitter budget on software rendering. [Credits](DEEP-VFX-LICENSES.md).
 - Outdoor Free Roam cycles through day, rain, dusk, night, mist with smooth lighting/fog; rain is hidden indoors. Campaign and underground power levels retain their original lighting behaviour.
 - Android version code 9, same offline package ID and test key. No Internet permission or remote asset loading.
+
+### Aftermath (0.9.0)
+- Seven playable heroes: the original three plus four artist-authored survivors from the CC0 Zombie Apocalypse Kit. Persistent per-hero levels, XP, skill points, vitality, shield/armor, mobility, recovery, stamina and focus. Existing local saves migrate without resetting credits, unlocks or completed missions. XP is awarded through the actual fictional game event and saved immediately.
+- Six additional missions unlock sequentially after the Matriarch: industrial, infected forest, abandoned station, Apex Warden, and two optional legendary boss challenges. Existing Biome scenes have distinct zone and prop layouts. Deterministic offline daily contracts, four relics with passive bonuses, and New Game+ cycles retain earlier progression.
+- Fictional enemy strength and reward grow with hero level; legendary Raja Abyssal and late-game bosses offer tougher challenges. Bounded growth preserves early-game balance.
+- Free Roam home base has three saved upgrade tiers, two harmless animated survivors, a dog companion with visual supply hints, and slow recovery when the hero rests near home while safe.
+- Vehicles visibly scorch, roadside monitors darken/crack, and metal wire fence panels collapse. Fences and monitors stop blocking passage on destruction; wrecked cars remain scenery. Temporary impact dust, existing cinematic effects, weather, B1/B2 and the Corridor Sense navigation remain intact.
+- Android version code 10, same offline package ID and signing key; install over prior versions.

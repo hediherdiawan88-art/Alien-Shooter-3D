@@ -1,25 +1,35 @@
-import { ArrowLeft, Check, Compass, Play, Skull } from 'lucide-react';
+import { ArrowLeft, Check, Compass, Play, Skull, Lock, CalendarDays, Repeat, Gem } from 'lucide-react';
 import { MISSIONS } from '../game/data';
 import type { MissionDef, SaveData } from '../game/types';
+import { AFTERMATH_STORY_IDS, AFTERMATH_LEGENDARY_IDS, RARE_RELICS, MAX_NG_PLUS, normalizeAftermath, missionLockName, dailyGoalForSave, dailyGoalLabel, canBeginNewGamePlus, isAftermathMission } from '../game/aftermathStory';
 
 interface MissionSelectPanelProps {
   save: SaveData;
   onStartMission: (missionId: string) => void;
   onBack: () => void;
+  onBeginNewGamePlus?: () => void;
 }
 
 export function MissionSelectPanel({
   save,
   onStartMission,
   onBack,
+  onBeginNewGamePlus,
 }: MissionSelectPanelProps) {
-  const campaign = MISSIONS.filter((m) => m.type === 'campaign');
-  const special = MISSIONS.filter((m) => m.type !== 'campaign');
+  const campaign = MISSIONS.filter((m) => m.type === 'campaign' && !isAftermathMission(m.id));
+  const special = MISSIONS.filter((m) => m.type !== 'campaign' && !isAftermathMission(m.id));
+  const aftermath = MISSIONS.filter((m)=>(AFTERMATH_STORY_IDS as readonly string[]).includes(m.id));
+  const legendary = MISSIONS.filter((m)=>(AFTERMATH_LEGENDARY_IDS as readonly string[]).includes(m.id));
+  const state = normalizeAftermath(save.aftermath);
+  const daily=dailyGoalForSave(save);
+  const ngReady=canBeginNewGamePlus(save);
 
   const renderCard = (m: MissionDef) => {
-    const done = save.completedMissions.includes(m.id);
+    const isCycleStory = state.cycle>0 && (AFTERMATH_STORY_IDS as readonly string[]).includes(m.id);
+    const done = isCycleStory ? state.cycleWins.includes(m.id) : save.completedMissions.includes(m.id);
     const isBoss = m.type === 'boss';
     const isFree = m.type === 'freeroam';
+    const lock = missionLockName(save, m.id);
 
     return (
       <div
@@ -29,7 +39,7 @@ export function MissionSelectPanel({
             ? 'border-red-500/35 hover:border-red-400/60'
             : isFree
             ? 'border-emerald-500/35 hover:border-emerald-400/60'
-            : 'border-white/10 hover:border-amber-400/50'
+            : isAftermathMission(m.id) ? 'border-violet-500/35 hover:border-violet-300/60' : 'border-white/10 hover:border-amber-400/50'
         }`}
         style={{ backgroundColor: 'rgba(18, 22, 28, 0.92)' }}
       >
@@ -71,17 +81,18 @@ export function MissionSelectPanel({
 
         <button
           type="button"
-          onClick={() => onStartMission(m.id)}
-          className={`mt-4 flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-            isBoss
+          onClick={() => { if(!lock) onStartMission(m.id); }}
+          disabled={Boolean(lock)}
+          className={`mt-4 flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-semibold transition-colors cursor-pointer whitespace-normal leading-tight ${
+            lock ? 'bg-zinc-800 text-zinc-400 cursor-not-allowed opacity-75' : isBoss
               ? 'bg-red-600 text-white hover:bg-red-500'
               : isFree
               ? 'bg-emerald-600 text-white hover:bg-emerald-500'
               : 'bg-amber-500 text-zinc-950 hover:bg-amber-400'
           }`}
         >
-          {isBoss ? <Skull className="h-4 w-4" /> : isFree ? <Compass className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-          {isBoss ? 'Hadapi Bos' : isFree ? 'Masuk Free Roam' : 'Mulai Misi'}
+          {lock ? <Lock className="h-4 w-4" /> : isBoss ? <Skull className="h-4 w-4" /> : isFree ? <Compass className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+          {lock ? `Selesaikan ${lock}` : isBoss ? 'Hadapi Bos' : isFree ? 'Masuk Free Roam' : 'Mulai Misi'}
         </button>
       </div>
     );
@@ -107,7 +118,7 @@ export function MissionSelectPanel({
               Pilih Misi Operasi
             </h2>
             <p className="text-xs text-zinc-400">
-              4 Misi Kampanye · 1 Pertarungan Bos · 1 Mode Free Roam
+              {MISSIONS.filter(m=>m.type==='campaign').length} Kampanye · {MISSIONS.filter(m=>m.type==='boss').length} Bos · Free Roam
             </p>
           </div>
         </div>
@@ -118,7 +129,29 @@ export function MissionSelectPanel({
       </div>
 
       <div className="tactical-scroll mx-auto mt-6 w-full max-w-6xl flex-1 overflow-y-auto pb-6">
-        <div className="mb-3 text-sm font-medium text-zinc-300">Misi Kampanye</div>
+        <div className="mb-5 grid gap-3 md:grid-cols-3">
+          <div className="rounded-lg border border-sky-400/25 bg-sky-950/25 p-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-sky-300"><CalendarDays size={16}/> Kontrak Harian Offline</div>
+            <div className="mt-1 flex items-center justify-between gap-2 text-xs text-zinc-300">
+              <span>{dailyGoalLabel(daily)} · {daily.progress}/{daily.target}</span>
+              <span className="font-mono-num text-amber-300">+{daily.reward} KR</span>
+            </div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-sky-400" style={{width:`${100*daily.progress/daily.target}%`}}/></div>
+            <p className="mt-1 text-[11px] text-zinc-400">{daily.claimed?'✓ Hadiah sudah diterima':'Progress & hadiah dicatat saat hasil misi'} · {daily.date}</p>
+          </div>
+          <div className="rounded-lg border border-fuchsia-400/25 bg-fuchsia-950/20 p-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-fuchsia-300"><Gem size={16}/> Arsip Relik · {state.relics.length}/4</div>
+            <div className="mt-2 space-y-1 text-xs text-zinc-300">
+              {state.relics.length?state.relics.map(id=><p key={id}><b className="text-fuchsia-200">{RARE_RELICS[id].name}</b> · {RARE_RELICS[id].description}</p>):<p>Relik langka dapat diperoleh dari misi Aftermath dan bos legendaris. Bonus berlaku ke semua hero.</p>}
+            </div>
+          </div>
+          <div className="rounded-lg border border-amber-400/25 bg-amber-950/20 p-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-amber-300"><Repeat size={16}/> New Game+ · {state.cycle}/{MAX_NG_PLUS}</div>
+            <p className="mt-1 text-xs text-zinc-300">{state.cycle>0?`Selesaikan ulang Aftermath (${state.cycleWins.length}/4) untuk putaran berikutnya.`:'Tamatkan Aftermath untuk memulai putaran lebih sulit.'} Hero, kredit, upgrade dan misi tetap tersimpan.</p>
+            {onBeginNewGamePlus&&<button type="button" onClick={onBeginNewGamePlus} disabled={!ngReady} className="mt-2 w-full rounded-md border border-amber-400/30 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">{state.cycle>=MAX_NG_PLUS?'Tingkat maksimum':`Mulai New Game+ ${state.cycle+1}`}</button>}
+          </div>
+        </div>
+        <div className="mb-3 text-sm font-medium text-zinc-300">Misi Kampanye · Bab Awal</div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
           {campaign.map(renderCard)}
         </div>
@@ -129,6 +162,12 @@ export function MissionSelectPanel({
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {special.map(renderCard)}
         </div>
+        <div className="mb-3 mt-7 text-sm font-semibold text-violet-300">Bab Baru · Aftermath</div>
+        <p className="mb-3 text-xs text-zinc-400">Cerita lanjutan setelah Matriarch Leviathan. Buka misi berikutnya secara berurutan.</p>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">{aftermath.map(renderCard)}</div>
+        <div className="mb-3 mt-7 text-sm font-semibold text-red-300">Bos Legendaris · Endgame</div>
+        <p className="mb-3 text-xs text-zinc-400">Tantangan veteran setelah Apex Warden. Relik dan kredit tambahan menanti.</p>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">{legendary.map(renderCard)}</div>
       </div>
     </div>
   );

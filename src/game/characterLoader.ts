@@ -11,8 +11,9 @@ export interface LoadedCharacterRig {
     idle: THREE.AnimationAction | null;
     walk: THREE.AnimationAction | null;
     run: THREE.AnimationAction | null;
+    aim?: THREE.AnimationAction | null;
   };
-  currentAction: 'idle' | 'walk' | 'run';
+  currentAction: 'idle' | 'walk' | 'run' | 'aim';
   updateLocomotion: (dt: number, speedRatio: number, displayPropPose?: boolean) => void;
   supportsPropPose: boolean;
   dispose: () => void;
@@ -22,6 +23,9 @@ const loader = new GLTFLoader();
 const gltfCache = new Map<string, Promise<GLTF>>();
 
 function getModelUrlForOperative(id: OperativeId): { url: string; flipY180: boolean; targetHeight: number } {
+  if(id.startsWith('survivor-')){
+    return {url: ((id==='survivor-lis'||id==='survivor-matt')?'/models/aftermath-heroes/':'/models/deep-actors/')+id+'.glb',flipY180:false,targetHeight:id==='survivor-lis'?2.15:id==='survivor-matt'?2.2:id==='survivor-sam'?2.18:2.25};
+  }
   if (id === 'specter') {
     return {
       url: '/models/Xbot.glb',
@@ -81,11 +85,15 @@ export async function createRealisticCharacterRig(
   try {
     gltf = await loadGltfOnce(url);
   } catch {
-    return null;
+    if(url.includes('/aftermath-heroes/')){
+      try{gltf=await loadGltfOnce('/models/deep-actors/'+op.id+'.glb');}
+      catch{return null;}
+    }else return null;
   }
 
   // Deep clone skinned hierarchy properly so bones bind independently
   const cloned = SkeletonUtils.clone(gltf.scene) as THREE.Group;
+  if(op.id.startsWith('survivor-'))cloned.traverse(o=>{if(/^(rifle|smg)(?:[._-]\d+)?$/i.test(o.name))o.visible=false;});
 
   // Apply realistic PBR shadow settings & operative-specific armor/visor tinting
   const clonedMaterials: THREE.Material[] = [];
@@ -139,6 +147,11 @@ export async function createRealisticCharacterRig(
           mat.roughness = 0.32;
           mat.metalness = 0.78;
         }
+      } else if(op.id.startsWith('survivor-')) {
+        mat.roughness=Math.max(.6,mat.roughness);
+        mat.metalness=Math.min(.1,mat.metalness);
+        mat.emissive.set('#29363b');mat.emissiveIntensity=.16;
+        if(mat.map)mat.emissiveMap=mat.map;
       }
       return mat;
     });
@@ -147,32 +160,42 @@ export async function createRealisticCharacterRig(
 
   // Normalize height & ground feet flush on y = 0 facing +Z
   const wrapper = new THREE.Group();
-  wrapper.add(cloned);
+  const survivor=op.id.startsWith('survivor-');
+  // Artist animation clips can write to the glTF root. Normalize an outer,
+  // non-animated parent after sampling the authored idle frame.
+  const fitRoot=survivor?new THREE.Group():cloned;
+  if(survivor)fitRoot.add(cloned);
+  wrapper.add(fitRoot);
+  const mixer = new THREE.AnimationMixer(cloned);
+  if(survivor){
+    const idle=gltf.animations.find(c=>/^idle$/i.test(c.name));
+    if(idle){mixer.clipAction(idle).play();mixer.update(.04);}
+  }
   if (flipY180) {
     cloned.rotation.y = Math.PI;
   }
 
   cloned.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(cloned);
+  const box = new THREE.Box3().setFromObject(cloned,survivor);
   const size = new THREE.Vector3();
   const center = new THREE.Vector3();
   box.getSize(size);
   box.getCenter(center);
 
   const scaleFactor = size.y > 0.01 ? targetHeight / size.y : 1;
-  cloned.scale.setScalar(scaleFactor);
+  fitRoot.scale.setScalar(scaleFactor);
   // Subtle heavy build scaling for Juggernaut
   if (op.id === 'juggernaut') {
     cloned.scale.x *= 1.14;
     cloned.scale.z *= 1.12;
   }
 
-  cloned.updateMatrixWorld(true);
-  const scaledBox = new THREE.Box3().setFromObject(cloned);
-  cloned.position.y -= scaledBox.min.y;
+  fitRoot.updateMatrixWorld(true);
+  const scaledBox = new THREE.Box3().setFromObject(cloned,survivor);
+  fitRoot.position.y -= scaledBox.min.y;
+  if(survivor){const c=scaledBox.getCenter(new THREE.Vector3());fitRoot.position.x-=c.x;fitRoot.position.z-=c.z;}
 
   // Bind animations
-  const mixer = new THREE.AnimationMixer(cloned);
   const findClip = (regex: RegExp) =>
     gltf.animations.find((c) => regex.test(c.name)) ?? null;
 
@@ -181,6 +204,8 @@ export async function createRealisticCharacterRig(
   const runClip = findClip(/^run$/i) ?? findClip(/run/i);
 
   const idleAction = idleClip ? mixer.clipAction(idleClip) : null;
+  const aimClip=survivor?findClip(/^idle_gun$/i):null;
+  const aimAction=aimClip?mixer.clipAction(aimClip):null;
   const walkAction = walkClip ? mixer.clipAction(walkClip) : null;
   const runAction = runClip ? mixer.clipAction(runClip) : null;
 
@@ -196,15 +221,17 @@ export async function createRealisticCharacterRig(
       idle: idleAction,
       walk: walkAction,
       run: runAction,
+      aim: aimAction,
     },
     currentAction: 'idle',
-    supportsPropPose: propPose.available,
+    supportsPropPose: propPose.available||!!aimAction,
     updateLocomotion(dt: number, speedRatio: number, displayPropPose = false) {
       propPose.restore();
-      let desired: 'idle' | 'walk' | 'run' = 'idle';
+      let desired: 'idle' | 'walk' | 'run' | 'aim' = 'idle';
       if (speedRatio > 0.72 && rig.actions.run) desired = 'run';
       else if (speedRatio > 0.12 && rig.actions.walk) desired = 'walk';
       else if (speedRatio > 0.12 && rig.actions.run) desired = 'run';
+      else if(displayPropPose&&rig.actions.aim) desired='aim';
 
       if (desired !== rig.currentAction) {
         const prev = rig.actions[rig.currentAction];
@@ -219,7 +246,7 @@ export async function createRealisticCharacterRig(
         rig.actions.run.timeScale = Math.max(0.85, Math.min(1.45, speedRatio * 1.1));
       }
       mixer.update(dt);
-      propPose.update(dt, displayPropPose, speedRatio);
+      propPose.update(dt, displayPropPose&&!aimAction, speedRatio);
     },
     dispose() {
       propPose.restore();

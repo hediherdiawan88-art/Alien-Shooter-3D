@@ -2,10 +2,13 @@ import { ArrowLeft, Check, Lock, Shield, User, Wrench } from 'lucide-react';
 import { ARMOR_UPGRADES, OPERATIVES, WEAPONS } from '../game/data';
 import {
   computeWeaponStats,
+  computePlayerStats,
   getArmorUpgradeCost,
   getWeaponUpgradeCost,
 } from '../game/storage';
+import { HERO_SKILLS, HERO_SKILL_CAP, HERO_LEVEL_CAP, heroProgressInfo } from '../game/progression';
 import type {
+  HeroSkillId,
   ArmorUpgradeId,
   ArmoryTab,
   OperativeId,
@@ -24,6 +27,8 @@ interface ArmoryPanelProps {
   onToggleLoadout: (id: WeaponId) => void;
   onUpgradeWeapon: (id: WeaponId, stat: 'damage' | 'fireRate' | 'mag') => void;
   onUpgradeArmor: (id: ArmorUpgradeId) => void;
+  onUpgradeHeroSkill: (id:OperativeId,skill:HeroSkillId)=>void;
+  onUpgradeHome:()=>void;
   onBack: () => void;
 }
 
@@ -38,8 +43,11 @@ export function ArmoryPanel({
   onToggleLoadout,
   onUpgradeWeapon,
   onUpgradeArmor,
+  onUpgradeHeroSkill,
+  onUpgradeHome,
   onBack,
 }: ArmoryPanelProps) {
+  const hero=heroProgressInfo(save), player=computePlayerStats(save), tier=save.homeTier??0;
   const renderStatBar = (label: string, value: number, accent = 'bg-amber-400') => (
     <div>
       <div className="flex justify-between text-xs text-zinc-400">
@@ -112,6 +120,22 @@ export function ArmoryPanel({
         <div className="tactical-scroll flex-1 overflow-y-auto p-5">
           {activeTab === 'operative' && (
             <div className="flex flex-col gap-3">
+              <section className="rounded-lg border border-emerald-400/30 bg-emerald-950/30 p-3">
+                <div className="flex justify-between items-center"><div><div className="text-[11px] text-emerald-300 font-semibold">PROGRES HERO</div><h3 className="font-display text-xl text-zinc-100">Level {hero.level}</h3></div><div className="text-right"><b className="text-lg text-amber-400">{hero.points}</b><div className="text-[10px] text-zinc-400">Poin skill</div></div></div>
+                <div className="mt-2 text-xs text-zinc-300 flex justify-between"><span>XP {hero.xp.toLocaleString('id-ID')}</span><span>{hero.level>=HERO_LEVEL_CAP?'MAKS':hero.to-hero.xp+' XP lagi'}</span></div>
+                <div className="h-2 rounded-full bg-black/50 overflow-hidden mt-1"><div className="h-full bg-emerald-400 rounded-full" style={{width:hero.percent+'%'}}/></div>
+                <div className="mt-2 grid grid-cols-3 gap-1 text-xs text-zinc-300 text-center"><span>♥ {player.maxHp} HP</span><span>◆ {player.maxShield} Shield</span><span>⚡ {player.dashCooldown.toFixed(1)} dtk</span></div>
+                <div className="grid grid-cols-2 gap-1.5 mt-3">
+                  {HERO_SKILLS.map(skill=><button key={skill.id} type="button" disabled={hero.points===0||hero.skills[skill.id]>=HERO_SKILL_CAP} onClick={()=>onUpgradeHeroSkill(save.selectedOperative,skill.id)} className="rounded-md p-2 text-left border border-white/10 bg-white/5 disabled:opacity-50 enabled:hover:border-emerald-400 cursor-pointer">
+                    <div className="flex items-center justify-between gap-1 text-xs font-semibold text-zinc-100"><span>{skill.name}</span><span className="text-emerald-400">{hero.skills[skill.id]}/{HERO_SKILL_CAP} +</span></div><div className="text-[10px] mt-1 text-zinc-400">{skill.description}</div>
+                  </button>)}
+                </div>
+                <p className="mt-2 text-[10px] text-zinc-400">XP disimpan setiap eliminasi. Setiap level memberi 2 poin, khusus hero yang digunakan.</p>
+              </section>
+              <section className="rounded-lg border border-sky-400/25 bg-sky-950/30 p-3 flex items-center justify-between">
+                <div><div className="text-xs font-semibold text-sky-300">MARKAS PENYINTAS</div><div className="text-sm text-zinc-100">{['Tempat singgah','Pos darurat','Markas diperkuat'][Math.max(0,Math.min(2,tier))]}</div><div className="text-[10px] text-zinc-400">Tier {tier+1}/3 · permanen</div></div>
+                <button type="button" disabled={tier>=2||save.credits<(tier===0?350:700)} onClick={onUpgradeHome} className="rounded-md bg-sky-400 text-zinc-950 text-xs font-bold px-3 py-2 disabled:opacity-50">{tier>=2?'MAKS':tier===0?'Upgrade · 350 KR':'Upgrade · 700 KR'}</button>
+              </section>
               {OPERATIVES.map((op) => {
                 const unlocked = save.unlockedOperatives.includes(op.id);
                 const selected = save.selectedOperative === op.id;
@@ -128,7 +152,7 @@ export function ArmoryPanel({
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <div className="text-xs text-zinc-400">
-                          {op.callsign} · {op.role}
+                          {op.callsign} · {op.role} · Lv {heroProgressInfo(save,op.id).level}
                         </div>
                         <h3 className="mt-0.5 font-display text-lg font-semibold text-zinc-100">
                           {op.name}
