@@ -5,6 +5,11 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { TacticalAudio } from './audio';
+import {
+  createRealisticCharacterRig,
+  preloadCharacterAssets,
+  type LoadedCharacterRig,
+} from './characterLoader';
 import { getMission, getOperative, getWeapon } from './data';
 import {
   buildAlienNestModel,
@@ -278,6 +283,8 @@ export class SectorZeroEngine {
 
   // Player state
   private playerRig: OperativeRig | null = null;
+  private realisticChar: LoadedCharacterRig | null = null;
+  private charLoadGen = 0;
   private playerShadow: THREE.Mesh | null = null;
   private laserLine: THREE.Line;
   private playerX = 0;
@@ -471,7 +478,8 @@ export class SectorZeroEngine {
       this.composer.addPass(new OutputPass());
     }
 
-    // Build initial hangar showcase scene
+    // Build initial hangar showcase scene & preload realistic GLB characters
+    void preloadCharacterAssets();
     this.buildShowcaseScene();
 
     if (!isSoftwareWebGL) {
@@ -1233,6 +1241,13 @@ export class SectorZeroEngine {
   }
 
   private rebuildPlayerRig(opId: string, weaponId: WeaponId) {
+    this.charLoadGen += 1;
+    const gen = this.charLoadGen;
+
+    if (this.realisticChar) {
+      this.realisticChar.dispose();
+      this.realisticChar = null;
+    }
     if (this.playerRig) {
       this.entityGroup.remove(this.playerRig.root);
     }
@@ -1241,23 +1256,48 @@ export class SectorZeroEngine {
     }
 
     const op = getOperative(opId);
-    this.playerRig = buildOperativeModel(op, weaponId);
-    this.playerRig.root.position.set(this.playerX, this.groundHeightAt(this.playerX, this.playerZ), this.playerZ);
-    this.playerRig.root.rotation.y = this.playerYaw;
-    this.entityGroup.add(this.playerRig.root);
+    const rig = buildOperativeModel(op, weaponId);
+    this.playerRig = rig;
+    rig.root.position.set(this.playerX, this.groundHeightAt(this.playerX, this.playerZ), this.playerZ);
+    rig.root.rotation.y = this.playerYaw;
+    this.entityGroup.add(rig.root);
 
     this.playerShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.3, 2.3),
+      new THREE.PlaneGeometry(2.35, 2.35),
       new THREE.MeshBasicMaterial({
         map: this.contactShadowTex,
         transparent: true,
         depthWrite: false,
-        opacity: 0.58,
+        opacity: 0.62,
       })
     );
     this.playerShadow.rotation.x = -Math.PI / 2;
     this.playerShadow.position.set(this.playerX, this.groundHeightAt(this.playerX, this.playerZ) + 0.04, this.playerZ);
     this.entityGroup.add(this.playerShadow);
+
+    // Asynchronously load & swap in the realistic rigged 3D GLB character
+    void createRealisticCharacterRig(op).then((loaded) => {
+      if (!loaded) return;
+      if (this.disposed || gen !== this.charLoadGen || this.playerRig !== rig) {
+        loaded.dispose();
+        return;
+      }
+
+      this.realisticChar = loaded;
+      // Hide procedural body parts but keep weaponMount, muzzlePoint, flashlightMount & shieldShell active!
+      const keep = new Set<THREE.Object3D>([rig.weaponMount, rig.flashlightMount]);
+      for (const child of rig.body.children) {
+        if (!keep.has(child)) {
+          child.visible = false;
+        }
+      }
+
+      // Attach realistic rigged GLB model directly inside rig.body
+      rig.body.add(loaded.modelGroup);
+      // Adjust weapon & shoulder flashlight cleanly to match the realistic soldier's proportions
+      rig.weaponMount.position.set(0.32, 1.32, 0.34);
+      rig.flashlightMount.position.set(-0.28, 1.66, 0.28);
+    });
   }
 
   private updateLaserColor(weaponId: WeaponId) {
@@ -1979,7 +2019,12 @@ export class SectorZeroEngine {
       );
       this.camera.lookAt(lookX, 1.32, lookZ);
       if (this.playerRig) {
-        this.playerRig.body.position.y = Math.sin(elapsedSec * 1.9) * 0.028;
+        if (this.realisticChar) {
+          this.realisticChar.updateLocomotion(dt, 0);
+          this.playerRig.body.position.y = 0;
+        } else {
+          this.playerRig.body.position.y = Math.sin(elapsedSec * 1.9) * 0.028;
+        }
         this.playerRig.root.rotation.y = Math.sin(elapsedSec * 0.4) * 0.12;
       }
       return;
@@ -2151,10 +2196,16 @@ export class SectorZeroEngine {
       this.playerRig.recoilOffset = THREE.MathUtils.damp(this.playerRig.recoilOffset, 0, 14, dt);
       this.playerRig.gunMesh.position.z = -this.playerRig.recoilOffset;
 
-      const stride = moveLen > 0 ? Math.sin(this.playerWalkPhase) * 0.62 : 0;
-      this.playerRig.leftLeg.rotation.x = THREE.MathUtils.damp(this.playerRig.leftLeg.rotation.x, stride, 14, dt);
-      this.playerRig.rightLeg.rotation.x = THREE.MathUtils.damp(this.playerRig.rightLeg.rotation.x, -stride, 14, dt);
-      this.playerRig.body.position.y = moveLen > 0 ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.08 : 0;
+      if (this.realisticChar) {
+        const speedRatio = this.dashTimer > 0 ? 1.6 : moveLen > 0 ? (this.boostTimer > 0 ? 1.25 : 0.95) : 0;
+        this.realisticChar.updateLocomotion(dt, speedRatio);
+        this.playerRig.body.position.y = 0;
+      } else {
+        const stride = moveLen > 0 ? Math.sin(this.playerWalkPhase) * 0.62 : 0;
+        this.playerRig.leftLeg.rotation.x = THREE.MathUtils.damp(this.playerRig.leftLeg.rotation.x, stride, 14, dt);
+        this.playerRig.rightLeg.rotation.x = THREE.MathUtils.damp(this.playerRig.rightLeg.rotation.x, -stride, 14, dt);
+        this.playerRig.body.position.y = moveLen > 0 ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.08 : 0;
+      }
 
       const sMat = this.playerRig.shieldShell.material as THREE.MeshBasicMaterial;
       sMat.opacity = this.shieldFlash * 0.42;
@@ -2889,6 +2940,11 @@ export class SectorZeroEngine {
     window.removeEventListener('wheel', this.handleWheel);
     window.removeEventListener('contextmenu', this.handleContextMenu);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
+
+    if (this.realisticChar) {
+      this.realisticChar.dispose();
+      this.realisticChar = null;
+    }
 
     this.audio.dispose();
     this.renderer.dispose();
