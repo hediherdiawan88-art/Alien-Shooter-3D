@@ -68,3 +68,13 @@ above are included.
 dd63ef1a92989d7c5414ebc63bc0cdee5490636f3ca0cfb1ae0de5c9f411ee88  public/models/weapons/plasma-deep-pbr.glb
 8e18f5fc2f3864ed0cf4ae5613afa30ac630cad44608e34039be91893535e583  public/models/weapons/rifle-deep-pbr.glb
 c88b4e2c5b2b73ddbc79d9c89c8eec1d7ff6c2e37f5cb212ea505760bae29784  public/models/weapons/scatter-deep.glb
+
+## Aftermath Ember compact appearance
+The compact slot gains an optional second full PBR appearance from Quaternius'
+[Sci-Fi Essentials Kit](https://quaternius.com/packs/scifiessentialskit.html)
+(CC0 1.0). Ember selects the alternate artwork without altering the existing
+gameplay item; the original compact artwork remains available.
+[Source](https://github.com/Touhid-HZ/shooter-asset-library/blob/1009454e3be1490de7e25a14191a3f3248b06a6d/assets/sci-fi/q-scifi-ess-gun-revolver.glb)
+Git blob c32ba35ea86f3d4af191ec68c1ed0803d50ae44c, local
+`compact-ember-pbr.glb` SHA-256
+e062b838c83d81bd336395b7f541bd590dfb11ac77cfed170aea9f475e6e798f.

@@ -14,15 +14,19 @@ import type {
   OperativeId,
   SaveData,
   WeaponId,
+  WeaponFinish,
 } from '../game/types';
 
 interface ArmoryPanelProps {
+  touchUi?:boolean;
   save: SaveData;
   activeTab: ArmoryTab;
   onChangeTab: (tab: ArmoryTab) => void;
   onSelectOperative: (id: OperativeId) => void;
   onBuyOperative: (id: OperativeId) => void;
   onSelectWeapon: (id: WeaponId) => void;
+  onChangeWeaponFinish?:(id:WeaponId,finish:WeaponFinish)=>void;
+  onHeroFinish?:(id:OperativeId,finish:WeaponFinish)=>void;
   onBuyWeapon: (id: WeaponId) => void;
   onToggleLoadout: (id: WeaponId) => void;
   onUpgradeWeapon: (id: WeaponId, stat: 'damage' | 'fireRate' | 'mag') => void;
@@ -32,13 +36,23 @@ interface ArmoryPanelProps {
   onBack: () => void;
 }
 
+const FINISHES:ReadonlyArray<{id:WeaponFinish;label:string;color:string}>= [
+  {id:'original',label:'Asli',color:'#a2aebd'},
+  {id:'ash',label:'Abu',color:'#475569'},
+  {id:'ocean',label:'Samudra',color:'#2382a1'},
+  {id:'ember',label:'Bara',color:'#b96c3d'},
+];
+
 export function ArmoryPanel({
+  touchUi=false,
   save,
   activeTab,
   onChangeTab,
   onSelectOperative,
   onBuyOperative,
   onSelectWeapon,
+  onChangeWeaponFinish,
+  onHeroFinish,
   onBuyWeapon,
   onToggleLoadout,
   onUpgradeWeapon,
@@ -188,6 +202,12 @@ export function ArmoryPanel({
                     </div>
 
                     <p className="mt-2 text-xs text-zinc-300">{op.description}</p>
+                    {selected&&unlocked&&onHeroFinish&&['survivor-lis','survivor-matt'].includes(op.id)&&<div className="mt-3 pt-2 border-t border-white/10">
+                      <div className="text-[11px] text-zinc-400 mb-1">Warna perlengkapan · kosmetik</div>
+                      <div className="flex flex-wrap gap-2">{FINISHES.map(f=><button key={f.id} type="button" aria-label={'Perlengkapan '+f.label} aria-pressed={(save.heroFinishes?.[op.id]??'original')===f.id} onClick={()=>onHeroFinish(op.id,f.id)} className="rounded-md border border-white/20 px-2 py-1.5 text-xs flex items-center gap-1.5">
+                        <i className="h-3 w-3 rounded-full" style={{background:f.color}}/>{f.label}{(save.heroFinishes?.[op.id]??'original')===f.id&&<Check className="h-3 w-3 text-amber-300"/>}
+                      </button>)}</div>
+                    </div>}
 
                     <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
                       {renderStatBar('Nyawa', op.stats.hpLabel, 'bg-emerald-400')}
@@ -204,7 +224,7 @@ export function ArmoryPanel({
           {activeTab === 'weapons' && (
             <div className="flex flex-col gap-3">
               <div className="mb-1 text-xs text-zinc-400">
-                Loadout aktif ({save.loadout.length}/4): tekan 1–4 atau scroll mouse saat bertempur.
+                Loadout aktif ({save.loadout.length}/4): {touchUi?'ketuk gambar senjata saat bertempur.':'tekan 1–4 atau scroll mouse saat bertempur.'}
               </div>
               {WEAPONS.map((w) => {
                 const unlocked = save.unlockedWeapons.includes(w.id);
@@ -283,6 +303,20 @@ export function ArmoryPanel({
                       <span className="text-zinc-600">·</span>
                       <span>MAG {stats.magSize}</span>
                     </div>
+
+                    {unlocked&&onChangeWeaponFinish&&<div className="mt-3 border-t border-white/10 pt-2.5">
+                      <div className="mb-1.5 text-[11px] text-zinc-400">Finishing visual · tanpa perubahan statistik</div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {FINISHES.map(f=>{
+                          const active=(save.weaponFinishes?.[w.id]??'original')===f.id;
+                          return <button key={f.id} type="button" aria-label={'Warna '+w.name+' '+f.label} aria-pressed={active}
+                            onClick={()=>onChangeWeaponFinish(w.id,f.id)}
+                            className={'flex flex-col items-center justify-center gap-1 rounded-md border px-1 py-1.5 text-[10px] cursor-pointer '+(active?'border-amber-400/80 bg-amber-500/15 text-amber-100':'border-white/10 bg-white/5 text-zinc-300 hover:border-white/40')}>
+                            <i className="h-3.5 w-5 rounded-full border border-white/30" aria-hidden="true" style={{background:f.color}}/>{f.label}
+                          </button>
+                        })}
+                      </div>
+                    </div>}
 
                     {unlocked && (
                       <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/10 pt-3">

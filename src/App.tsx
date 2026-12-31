@@ -4,6 +4,7 @@ import {
   Compass,
   Maximize2,
   Minimize2,
+  LogOut,
   Play,
   RotateCcw,
   Shield,
@@ -17,6 +18,7 @@ import { getMission, getOperative, getWeapon, MISSIONS } from './game/data';
 import { awardHeroXp, getHeroLevel, upgradeHeroSkill } from './game/progression';
 import { canStartMission, applyAftermathResult, beginNewGamePlus } from './game/aftermathStory';
 import { SectorZeroEngine } from './game/engine';
+import { afterOverlayPaint, isTouchUi, waitForReady } from './game/uiPlatform';
 import {
   getArmorUpgradeCost,
   getWeaponUpgradeCost,
@@ -33,6 +35,7 @@ import type {
   OperativeId,
   SaveData,
   WeaponId,
+  WeaponFinish,
 } from './game/types';
 
 export default function App() {
@@ -47,6 +50,37 @@ export default function App() {
   const [lastResult, setLastResult] = useState<MissionResult | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [contextLost, setContextLost] = useState(false);
+  const [touchUi, setTouchUi] = useState(isTouchUi);
+  const [loading, setLoading] = useState<string|null>('Menyiapkan markas');
+  const busyRef = useRef(true);
+  const [exitPrompt, setExitPrompt] = useState(false);
+  const [exited, setExited] = useState(false);
+  const [transitionError, setTransitionError] = useState<string|null>(null);
+
+  useEffect(() => {
+    const media=window.matchMedia?.('(pointer: coarse)');
+    const refresh=()=>setTouchUi(isTouchUi());
+    media?.addEventListener?.('change',refresh);
+    refresh();
+    return()=>media?.removeEventListener?.('change',refresh);
+  }, []);
+
+  const runLoading=useCallback(async(label:string, work:()=>Promise<void>)=>{
+    if(busyRef.current) return;
+    busyRef.current=true;
+    setTransitionError(null);
+    setLoading(label);
+    try {
+      await afterOverlayPaint();
+      await work();
+    } catch (error) {
+      console.error('Scene transition:',error);
+      setTransitionError('Adegan belum siap. Muat ulang game untuk mencoba lagi; progres tersimpan tetap ada.');
+    } finally {
+      busyRef.current=false;
+      setLoading(null);
+    }
+  },[]);
 
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -90,17 +124,29 @@ export default function App() {
     const el = mountRef.current;
     if (!el) return;
 
-    const engine = new SectorZeroEngine(el, saveRef.current, {
-      onHudUpdate: (snap) => setHud(snap),
-      onHeroXp: (amount:number)=>updateSave(prev=>awardHeroXp(prev,prev.selectedOperative,amount)),
-      onMissionEnd: handleMissionEnd,
-      onContextLost: () => setContextLost(true),
-    });
-    engineRef.current = engine;
-
+    let cancelled=false;
+    let engine:SectorZeroEngine|null=null;
+    void (async()=>{
+      try {
+        await afterOverlayPaint();
+        if(cancelled)return;
+        engine = new SectorZeroEngine(el, saveRef.current, {
+          onHudUpdate: (snap) => setHud(snap),
+          onHeroXp: (amount:number)=>updateSave(prev=>awardHeroXp(prev,prev.selectedOperative,amount)),
+          onMissionEnd: handleMissionEnd,
+          onContextLost: () => setContextLost(true),
+        });
+        engineRef.current=engine;
+        await waitForReady(engine.waitForPlayerRig());
+      } catch(error) {
+        if(!cancelled){console.error('Game initialization:',error);setContextLost(true);}
+      } finally {
+        if(!cancelled){busyRef.current=false;setLoading(null);}
+      }
+    })();
     return () => {
-      engine.dispose();
-      engineRef.current = null;
+      cancelled=true;
+      if(engineRef.current===engine){engine?.dispose();engineRef.current=null;}
     };
   }, [handleMissionEnd,updateSave]);
 
@@ -117,6 +163,8 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Escape' || e.code === 'KeyP') {
+        if(busyRef.current||exited)return;
+        if(exitPrompt){if(e.code==='Escape')setExitPrompt(false);return;}
         if (screen === 'playing') {
           engineRef.current?.togglePause();
           setScreen('paused');
@@ -125,6 +173,8 @@ export default function App() {
           setScreen('playing');
         } else if (screen === 'missions' || screen === 'armory') {
           setScreen('menu');
+        } else if (screen === 'menu' && e.code === 'Escape') {
+          setExitPrompt(true);
         }
       }
     };
@@ -135,21 +185,50 @@ export default function App() {
       window.removeEventListener('keydown', onKey);
       document.removeEventListener('fullscreenchange', onFs);
     };
-  }, [screen]);
+  }, [screen,exitPrompt,exited]);
 
   const startMission = useCallback((missionId: string) => {
-    if(!canStartMission(saveRef.current,missionId)) return;
-    setActiveMissionId(missionId);
-    setLastResult(null);
-    engineRef.current?.startMission(missionId);
-    setScreen('playing');
-  }, []);
+    if(!canStartMission(saveRef.current,missionId)||!engineRef.current) return;
+    void runLoading('Memasuki '+getMission(missionId).title,async()=>{
+      const engine=engineRef.current;
+      if(!engine)return;
+      setActiveMissionId(missionId);
+      setLastResult(null);
+      engine.startMission(missionId);
+      // World may take seconds to load; don't advance the mission or enemies behind the overlay.
+      engine.togglePause();
+      const ready=await waitForReady(engine.waitForPlayerRig());
+      setScreen('playing');
+      engine.togglePause();
+      if(ready)await waitForReady(engine.waitForPlayerRig(),3000);
+    });
+  }, [runLoading]);
 
   const returnToMenu = useCallback(() => {
-    engineRef.current?.playUiSound();
-    engineRef.current?.returnToShowcase();
-    setScreen('menu');
-  }, []);
+    if(busyRef.current)return;
+    const engine=engineRef.current;
+    engine?.playUiSound();
+    // In the menu subpanels the hangar and actor already exist; don't rebuild them.
+    if(screen==='missions'||screen==='armory'){setScreen('menu');return;}
+    void runLoading('Kembali ke markas',async()=>{
+      engine?.returnToShowcase();
+      setScreen('menu');
+      if(engine)await waitForReady(engine.waitForPlayerRig());
+    });
+  }, [runLoading,screen]);
+
+  const confirmExit=useCallback(()=>{
+    persistSaveData(saveRef.current);
+    setExitPrompt(false);
+    // Native host exits the task; the offline WebView always uses the same storage origin.
+    const engine=engineRef.current;
+    engine?.dispose();
+    engineRef.current=null;
+    setExited(true);
+    if(typeof window.SectorZeroApp?.exitGame==='function'){
+      try {window.SectorZeroApp.exitGame();} catch(error){console.error('Exit:',error);}
+    }
+  },[]);
 
   const toggleFullscreen = useCallback(() => {
     if (!document.fullscreenElement) {
@@ -170,26 +249,36 @@ export default function App() {
   const handleBuyOperative = useCallback(
     (id: OperativeId) => {
       const op = getOperative(id);
-      engineRef.current?.playUiSound();
-      updateSave((prev) => {
-        if (prev.unlockedOperatives.includes(id) || prev.credits < op.unlockCost) return prev;
-        return {
-          ...prev,
-          credits: prev.credits - op.unlockCost,
-          unlockedOperatives: [...prev.unlockedOperatives, id],
-          selectedOperative: id,
-        };
+      if(saveRef.current.unlockedOperatives.includes(id)||saveRef.current.credits<op.unlockCost)return;
+      void runLoading('Memuat '+op.name,async()=>{
+        engineRef.current?.playUiSound();
+        updateSave((prev) => {
+          if (prev.unlockedOperatives.includes(id) || prev.credits < op.unlockCost) return prev;
+          return {
+            ...prev,
+            credits: prev.credits - op.unlockCost,
+            unlockedOperatives: [...prev.unlockedOperatives, id],
+            selectedOperative: id,
+          };
+        });
+        const engine=engineRef.current;
+        if(engine)await waitForReady(engine.waitForPlayerRig());
       });
     },
-    [updateSave]
+    [updateSave,runLoading]
   );
 
   const handleSelectOperative = useCallback(
     (id: OperativeId) => {
-      engineRef.current?.playUiSound();
-      updateSave((prev) => prev.unlockedOperatives.includes(id)?{ ...prev, selectedOperative: id }:prev);
+      if(saveRef.current.selectedOperative===id||!saveRef.current.unlockedOperatives.includes(id))return;
+      void runLoading('Memuat '+getOperative(id).name,async()=>{
+        engineRef.current?.playUiSound();
+        updateSave((prev) => prev.unlockedOperatives.includes(id)?{ ...prev, selectedOperative: id }:prev);
+        const engine=engineRef.current;
+        if(engine)await waitForReady(engine.waitForPlayerRig());
+      });
     },
-    [updateSave]
+    [updateSave,runLoading]
   );
 
   const handleBuyWeapon = useCallback(
@@ -218,6 +307,16 @@ export default function App() {
     },
     [updateSave]
   );
+
+  const handleHeroFinish=useCallback((id:OperativeId,finish:WeaponFinish)=>{
+    updateSave(prev=>prev.unlockedOperatives.includes(id)?{...prev,heroFinishes:{...prev.heroFinishes,[id]:finish}}:prev);
+  },[updateSave]);
+  const handleChangeWeaponFinish = useCallback((id:WeaponId,finish:WeaponFinish)=>{
+    engineRef.current?.playUiSound();
+    updateSave(prev=>prev.unlockedWeapons.includes(id)?{
+      ...prev,selectedWeapon:id,weaponFinishes:{...prev.weaponFinishes,[id]:finish}
+    }:prev);
+  },[updateSave]);
 
   const handleToggleLoadout = useCallback(
     (id: WeaponId) => {
@@ -297,7 +396,7 @@ export default function App() {
   const activeMission = getMission(activeMissionId);
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#0b0e12] text-[#e6edf3]">
+    <div className="relative h-screen w-screen overflow-hidden bg-[#0b0e12] text-[#e6edf3]" data-touch-ui={touchUi?'true':'false'}>
       {/* Isolated WebGL Canvas Container */}
       <div
         ref={mountRef}
@@ -326,9 +425,10 @@ export default function App() {
         </div>
       )}
 
+      <div className="contents" inert={Boolean(loading)||exitPrompt||exited||Boolean(transitionError)}>
       {/* MAIN MENU (Live 3D Rotating Showcase behind!) */}
       {screen === 'menu' && (
-        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-6 sm:p-10">
+        <div className="sector-dashboard pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-6 sm:p-10">
           {/* Contrast scrim on left edge for sharp typography */}
           <div
             className="pointer-events-none fixed inset-y-0 left-0 w-full max-w-2xl"
@@ -359,7 +459,7 @@ export default function App() {
               >
                 {save.soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4 text-zinc-500" />}
               </button>
-              <button
+              {!touchUi&&<button
                 type="button"
                 onClick={toggleFullscreen}
                 className="flex h-9 items-center gap-1.5 rounded-md border border-white/15 px-3 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer whitespace-nowrap"
@@ -367,23 +467,30 @@ export default function App() {
               >
                 {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
                 {isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
-              </button>
+              </button>}
+              <button type="button" onClick={()=>setExitPrompt(true)} aria-label="Keluar Game"
+                className="flex h-9 items-center gap-1.5 rounded-md border border-red-400/30 bg-red-950/60 px-2.5 text-xs font-medium text-red-100 hover:bg-red-900/80 cursor-pointer whitespace-nowrap"
+                title="Keluar Game"><LogOut className="h-4 w-4"/><span>Keluar</span></button>
             </div>
           </div>
 
           {/* Left Hero & Primary Actions */}
-          <div className="relative z-10 max-w-lg py-6">
+          <div className="sector-dashboard-content relative z-10 max-w-lg py-6">
             <div className="text-xs font-medium tracking-wider text-amber-400">
               {currentOp.name} · Lv {getHeroLevel(save)} · {currentWeapon.shortName}
             </div>
-            <h1 className="mt-2 font-display text-5xl font-bold leading-none tracking-tight text-zinc-50 sm:text-6xl">
-              SECTOR ZERO
+            <div className="mt-2 text-xs font-semibold tracking-[.28em] text-zinc-400">SECTOR ZERO</div>
+            <h1 className="sector-dashboard-title mt-1 font-display text-5xl font-bold leading-none tracking-tight text-zinc-50 sm:text-6xl">
+              AFTERMATH
             </h1>
-            <p className="mt-3 max-w-md text-sm leading-relaxed text-zinc-300">
-              Aftermath · Jelajahi kampanye lanjutan, kembangkan hero dan markas, dan hadapi invasi yang terus berkembang.
+            <p className="sector-dashboard-subtitle mt-2 max-w-md text-lg font-semibold leading-tight text-amber-300 sm:text-xl">
+              Pertahanan Terakhir Kemanusiaan.
+            </p>
+            <p className="sector-dashboard-description mt-2 max-w-md text-sm leading-relaxed text-zinc-300">
+              Jelajahi kampanye lanjutan, kembangkan hero dan markas, dan hadapi invasi yang terus berkembang.
             </p>
 
-            <div className="pointer-events-auto mt-7 flex flex-col items-start gap-2.5 sm:flex-row sm:flex-wrap">
+            <div className="sector-dashboard-actions pointer-events-auto mt-7 flex flex-col items-start gap-2.5 sm:flex-row sm:flex-wrap">
               <button
                 type="button"
                 onClick={() => startMission(MISSIONS.find(m=>m.type!=='freeroam'&&!save.completedMissions.includes(m.id)&&canStartMission(save,m.id))?.id??'m6-freeroam')}
@@ -421,7 +528,7 @@ export default function App() {
 
           {/* Bottom Controls Guide */}
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 text-xs text-zinc-400">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            {!touchUi&&<div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span><strong className="text-zinc-200">WASD</strong> Gerak</span>
               <span><strong className="text-zinc-200">Mouse / Klik Kiri</strong> Bidik &amp; Tembak</span>
               <span><strong className="text-zinc-200">Klik Kanan / G</strong> Granat</span>
@@ -429,7 +536,7 @@ export default function App() {
               <span><strong className="text-zinc-200">R</strong> Isi Ulang</span>
               <span><strong className="text-zinc-200">F</strong> Senter</span>
               <span><strong className="text-zinc-200">1–4</strong> Ganti Senjata</span>
-            </div>
+            </div>}
             <div className="flex items-center gap-3">
               <details className="pointer-events-auto relative">
                 <summary className="cursor-pointer text-zinc-400 hover:text-zinc-200">Kredit aset</summary>
@@ -460,6 +567,7 @@ export default function App() {
       {/* ARMORY (Live 3D Preview on Left) */}
       {screen === 'armory' && (
         <ArmoryPanel
+          touchUi={touchUi}
           save={save}
           activeTab={armoryTab}
           onChangeTab={(t) => {
@@ -469,6 +577,8 @@ export default function App() {
           onSelectOperative={handleSelectOperative}
           onBuyOperative={handleBuyOperative}
           onSelectWeapon={handleSelectWeapon}
+          onChangeWeaponFinish={handleChangeWeaponFinish}
+          onHeroFinish={handleHeroFinish}
           onBuyWeapon={handleBuyWeapon}
           onToggleLoadout={handleToggleLoadout}
           onUpgradeWeapon={handleUpgradeWeapon}
@@ -483,6 +593,7 @@ export default function App() {
       {screen === 'playing' && hud && (
         <>
         <GameHud
+          touchUi={touchUi}
           hud={hud}
           loadout={save.loadout}
           missionTitle={activeMission.title}
@@ -497,6 +608,7 @@ export default function App() {
           onThrowGrenade={() => engineRef.current?.triggerGrenade()}
           onExtractFreeRoam={() => engineRef.current?.extractFreeRoam()}
           onToggleAI={() => engineRef.current?.toggleAI()}
+          onCityTrade={()=>engineRef.current?.tradeCityMarket()}
           onConfirmMission={() => engineRef.current?.confirmMission()}
         />
         <MobileControls onMove={(x,z,held)=>engineRef.current?.setMovementStick(x,z,held)}
@@ -620,8 +732,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  engineRef.current?.returnToShowcase();
-                  setScreen('armory');
+                  void runLoading('Menyiapkan gudang',async()=>{
+                    const engine=engineRef.current;
+                    engine?.returnToShowcase('left');setScreen('armory');
+                    if(engine)await waitForReady(engine.waitForPlayerRig());
+                  });
                 }}
                 className="flex h-11 flex-1 items-center justify-center rounded-md border border-white/15 bg-white/5 text-sm font-semibold text-zinc-100 hover:bg-white/10 cursor-pointer"
               >
@@ -630,8 +745,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  engineRef.current?.returnToShowcase();
-                  setScreen('missions');
+                  void runLoading('Kembali ke markas',async()=>{
+                    const engine=engineRef.current;
+                    engine?.returnToShowcase();setScreen('missions');
+                    if(engine)await waitForReady(engine.waitForPlayerRig());
+                  });
                 }}
                 className="flex h-11 flex-1 items-center justify-center rounded-md border border-white/15 bg-white/5 text-sm font-semibold text-zinc-100 hover:bg-white/10 cursor-pointer"
               >
@@ -641,6 +759,44 @@ export default function App() {
           </div>
         </div>
       )}
+      </div>
+
+      {loading&&!contextLost&&<div className="sector-loading fixed inset-0 z-[45]" role="status" aria-live="polite" aria-busy="true" data-testid="scene-loading">
+        <div className="sector-loading-panel">
+          <span className="sector-load-eyebrow">SECTOR ZERO // OPERASI AFTERMATH</span>
+          <div className="sector-loading-emblem" aria-hidden="true">
+            <div className="sector-loading-ring"/><div className="sector-loading-ring sector-loading-ring-inner"/>
+            <Shield size={36} strokeWidth={1.3}/>
+          </div>
+          <strong className="font-display sector-loading-title">AFTERMATH</strong>
+          <div className="sector-loading-label">{loading}</div>
+          <div className="sector-loading-track" aria-hidden="true"><i/></div>
+          <span className="sector-loading-note">Menyiapkan aset 3D · Mohon tunggu</span>
+        </div>
+      </div>}
+
+      {exitPrompt&&<div className="fixed inset-0 z-[46] grid place-items-center bg-black/75 p-4">
+        <section role="alertdialog" aria-modal="true" aria-labelledby="exit-title" aria-describedby="exit-note" className="w-full max-w-sm rounded-xl border border-red-400/30 bg-[#12161c] p-6 text-center shadow-2xl">
+          <LogOut size={26} className="mx-auto mb-2 text-red-300"/>
+          <h2 id="exit-title" className="font-display text-2xl font-bold">Keluar dari game?</h2>
+          <p id="exit-note" className="mt-2 text-xs leading-relaxed text-zinc-300">Data progres, kredit dan pilihan hero yang tersimpan dipertahankan.</p>
+          <div className="mt-5 flex gap-2">
+            <button type="button" autoFocus onClick={()=>setExitPrompt(false)} className="flex-1 rounded-md border border-white/20 py-2.5 text-sm font-semibold cursor-pointer hover:bg-white/10">Batal</button>
+            <button type="button" onClick={confirmExit} className="flex-1 rounded-md bg-red-700 py-2.5 text-sm font-semibold text-white cursor-pointer hover:bg-red-600">Ya, Keluar</button>
+          </div>
+        </section>
+      </div>}
+
+      {exited&&<div className="fixed inset-0 z-[48] grid place-items-center bg-[#0b0e12] p-4 text-center">
+        <div><h2 className="font-display text-2xl font-bold">Permainan dihentikan</h2>
+          <p className="mt-2 text-sm text-zinc-400">Anda dapat menutup tab ini.</p>
+          <button type="button" onClick={()=>location.reload()} className="mt-5 rounded-md bg-amber-500 px-5 py-2 text-sm font-bold text-zinc-950 cursor-pointer">Buka kembali</button>
+        </div>
+      </div>}
+      {transitionError&&!contextLost&&<div className="fixed inset-0 z-[47] grid place-items-center bg-[#0b0e12]/95 p-4 text-center">
+        <div className="max-w-sm"><h2 className="font-display text-xl font-bold">Adegan gagal dimuat</h2><p className="mt-2 text-sm text-zinc-300">{transitionError}</p>
+          <button type="button" onClick={()=>location.reload()} className="mt-5 rounded-md bg-amber-500 px-5 py-2 font-semibold text-zinc-950 cursor-pointer">Muat Ulang</button></div>
+      </div>}
     </div>
   );
 }

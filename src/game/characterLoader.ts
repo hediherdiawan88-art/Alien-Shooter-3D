@@ -3,7 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { OperativeDef, OperativeId } from './types';
-import { createCharacterPropPose } from './characterPose';
+import { createAuthoredUpperPose, createCharacterPropPose } from './characterPose';
 
 export interface LoadedCharacterRig {
   modelGroup: THREE.Group;
@@ -15,7 +15,7 @@ export interface LoadedCharacterRig {
     aim?: THREE.AnimationAction | null;
   };
   currentAction: 'idle' | 'walk' | 'run' | 'aim';
-  updateLocomotion: (dt: number, speedRatio: number, displayPropPose?: boolean) => void;
+  updateLocomotion: (dt: number, speedRatio: number, displayPropPose?: boolean, pairedArt?: boolean) => void;
   supportsPropPose: boolean;
   dispose: () => void;
 }
@@ -153,6 +153,19 @@ export async function createRealisticCharacterRig(
         mat.metalness=Math.min(.1,mat.metalness);
         mat.emissive.set('#29363b');mat.emissiveIntensity=.16;
         if(mat.map)mat.emissiveMap=mat.map;
+        // Stylish survivor wardrobe accents, without changing the model, skin,
+        // face, garment shape, or the original fabric texture maps.
+        if(op.id==='survivor-lis'&&url.includes('/real-heroes/')){
+          if(mat.name==='Techwear jacket')mat.color.setRGB(2.2,.82,1.02);
+          if(mat.name==='Techwear pants')mat.color.setRGB(1.15,1.06,1.22);
+          if(/^(Straps|Utility belt|Pouches)$/.test(mat.name))mat.color.setRGB(1.72,1.20,.84);
+        }
+        if(op.id==='survivor-matt'&&url.includes('/real-heroes/')){
+          if(mat.name==='Fatigue shirt')mat.color.setRGB(1.25,1.11,.83);
+          if(mat.name==='Fatigue pants')mat.color.setRGB(1.09,1.06,.92);
+          if(mat.name==='Tactical vest')mat.color.setRGB(1.42,1.18,.76);
+        }
+        if(/^Buckle|Silver$/.test(mat.name)){mat.metalness=.45;mat.roughness=.42;}
       }
       return mat;
     });
@@ -215,6 +228,7 @@ export async function createRealisticCharacterRig(
   }
 
   const propPose = createCharacterPropPose(wrapper);
+  const authoredUpperPose=createAuthoredUpperPose(wrapper,aimClip);
   const rig: LoadedCharacterRig = {
     modelGroup: wrapper,
     mixer,
@@ -225,9 +239,10 @@ export async function createRealisticCharacterRig(
       aim: aimAction,
     },
     currentAction: 'idle',
-    supportsPropPose: propPose.available||!!aimAction,
-    updateLocomotion(dt: number, speedRatio: number, displayPropPose = false) {
+    supportsPropPose: propPose.available||authoredUpperPose.available||!!aimAction,
+    updateLocomotion(dt: number, speedRatio: number, displayPropPose = false, pairedArt=false) {
       propPose.restore();
+      authoredUpperPose.restore();
       let desired: 'idle' | 'walk' | 'run' | 'aim' = 'idle';
       if (speedRatio > 0.72 && rig.actions.run) desired = 'run';
       else if (speedRatio > 0.12 && rig.actions.walk) desired = 'walk';
@@ -247,10 +262,15 @@ export async function createRealisticCharacterRig(
         rig.actions.run.timeScale = Math.max(0.85, Math.min(1.45, speedRatio * 1.1));
       }
       mixer.update(dt);
-      propPose.update(dt, displayPropPose&&!aimAction, speedRatio);
+      // When moving, overlay only the real clip's arm/hand pose. The real
+      // locomotion remains in control of the legs, unlike the stationary aim.
+      const moving=desired==='walk'||desired==='run';
+      authoredUpperPose.update(dt,displayPropPose&&moving,speedRatio);
+      propPose.update(dt, displayPropPose, speedRatio, pairedArt);
     },
     dispose() {
       propPose.restore();
+      authoredUpperPose.restore();
       mixer.stopAllAction();
       for (const m of clonedMaterials) {
         m.dispose();

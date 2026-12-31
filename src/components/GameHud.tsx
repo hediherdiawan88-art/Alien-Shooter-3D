@@ -7,6 +7,7 @@ import { getWeapon } from '../game/data';
 import type { HudSnapshot, WeaponId } from '../game/types';
 
 interface GameHudProps {
+  touchUi?:boolean;
   hud: HudSnapshot;
   loadout: WeaponId[];
   missionTitle: string;
@@ -19,6 +20,7 @@ interface GameHudProps {
   onExtractFreeRoam: () => void;
   onToggleAI: () => void;
   onConfirmMission: () => void;
+  onCityTrade?:()=>void;
 }
 
 const percent = (value: number, max: number) => Math.max(0, Math.min(100, value / Math.max(1,max) * 100));
@@ -73,8 +75,8 @@ function Magazine({hud}:{hud:HudSnapshot}) {
 }
 
 export function GameHud({
-  hud, loadout, missionTitle, soundEnabled, onTogglePause, onToggleFlashlight,
-  onToggleSound, onSelectSlot, onThrowGrenade, onExtractFreeRoam, onToggleAI, onConfirmMission,
+  touchUi=false, hud, loadout, missionTitle, soundEnabled, onTogglePause, onToggleFlashlight,
+  onToggleSound, onSelectSlot, onThrowGrenade, onExtractFreeRoam, onToggleAI, onConfirmMission,onCityTrade,
 }: GameHudProps) {
   const activeWeapon = getWeapon(hud.weaponId);
   const [radarExpanded,setRadarExpanded]=useState(false);
@@ -113,6 +115,7 @@ export function GameHud({
           {hud.ruinStatus&&<div className="sector-event" style={{color:'#34d399'}}><MapPin size={11}/><span>{hud.ruinStatus.inside?'KELUAR · panah hijau':'⌂ '+hud.ruinStatus.distance+'m · Gedung '+hud.ruinStatus.entryDistance+'m'}</span></div>}
           {hud.worldEvent && <div className="sector-event" style={{color:hud.worldEvent.color}}><MapPin size={11}/><span>{hud.worldEvent.label} · {hud.worldEvent.distance}m · {hud.worldEvent.seconds}d{hud.worldEvent.remaining>0?' · '+hud.worldEvent.remaining+' alien':''}</span></div>}
           {(hud.relicTimer??0)>0.1 && <div className="sector-bonus" style={{color:'#e879f9'}}>◆ Relik {Math.ceil(hud.relicTimer??0)}d</div>}
+          {(hud.droneTimer??0)>0.1 && <div className="sector-bonus" style={{color:'#7dd3fc'}}>◈ Pendamping {Math.ceil(hud.droneTimer??0)}d</div>}
           {hud.comboCount>=3 && <div className="sector-bonus">x{hud.comboCount} KOMBO</div>}
         </div>
 
@@ -215,6 +218,15 @@ export function GameHud({
                 if(!z)return null;
                 return <rect key={'rm'+room} x={radarHalf-20*radarScale} y={radarHalf+z[0]*radarScale} width={40*radarScale} height={(z[1]-z[0])*radarScale} fill={hud.bunkerStatus?.safe?.includes(room)?'#34d399':'#38bdf8'} opacity=".14" stroke="#64748b" strokeWidth=".6"/>;
               })}
+              {hud.citySites?.map((site,i)=>{
+                const x=radarHalf+site.x*radarScale,z=radarHalf+site.z*radarScale;
+                const color=site.kind==='market'?'#6ee7b7':site.kind==='cache'?'#c4b5fd':'#fbbf24';
+                return <g key={'city'+i} aria-label={site.label}>
+                  <title>{site.label}</title>
+                  <rect x={x-3} y={z-3} width="6" height="6" rx={site.kind==='market'?1:0}
+                    transform={site.kind==='cache'?`rotate(45 ${x} ${z})`:undefined} fill="#091017" stroke={color} strokeWidth="1.5"/>
+                </g>
+              })}
               {hud.homeLocation&&<rect x={radarHalf+hud.homeLocation.x*radarScale-4} y={radarHalf+hud.homeLocation.z*radarScale-4} width="8" height="8" rx="2" fill="none" stroke="#34d399" strokeWidth="2"/>}
               {hud.bunkerStatus?.labEntry&&<rect x={radarHalf+hud.bunkerStatus.labEntry.x*radarScale-3.5} y={radarHalf+hud.bunkerStatus.labEntry.z*radarScale-3.5} width="7" height="7" rx="1" fill="none" stroke="#c4b5fd" strokeWidth="1.8"/>}
               {hud.bunkerStatus&&<><rect x={radarHalf+hud.bunkerStatus.exit.x*radarScale-4} y={radarHalf+hud.bunkerStatus.exit.z*radarScale-4} width="8" height="8" rx="2" fill="none" stroke="#7dd3fc" strokeWidth="2"/>{hud.bunkerStatus.generator&&<circle cx={radarHalf+hud.bunkerStatus.generator.x*radarScale} cy={radarHalf+hud.bunkerStatus.generator.z*radarScale} r="4" fill="none" stroke="#fbbf24" strokeWidth="1.8"/>}</>}
@@ -227,7 +239,7 @@ export function GameHud({
                   cy={radarHalf + p.z * radarScale}
                   r="1.9"
                   fill={
-                    p.type === 'relic' ? '#e879f9' : p.type === 'medkit'
+                    p.type === 'drone' ? '#7dd3fc' : p.type === 'relic' ? '#e879f9' : p.type === 'medkit'
                       ? '#22c55e'
                       : p.type === 'credit'
                       ? '#fbbf24'
@@ -260,6 +272,9 @@ export function GameHud({
           </button>
           {hud.aiEnabled && <div className="sector-ai-status" data-testid="ai-status" title={hud.aiStatus+' · Medkit '+hud.fieldAid}>{hud.aiStatus}<span> · ♥{hud.fieldAid}</span></div>}
           {hud.missionFinishPending && <button type="button" onClick={onConfirmMission} className="sector-finish-button pointer-events-auto">SELESAI</button>}
+          {hud.cityMarketNearby&&onCityTrade&&<button type="button" onClick={onCityTrade}
+            disabled={hud.creditsEarned<25} className="sector-finish-button pointer-events-auto disabled:opacity-45"
+            title="Barter 25 KR hasil misi untuk pemulihan nyawa dan persediaan" aria-label="Barter 25 KR">✚ Barter · 25 KR</button>}
           {hud.isFreeRoam && <button type="button" onClick={onExtractFreeRoam} className="sector-finish-button pointer-events-auto"
             aria-label="Ekstraksi" title="Selesaikan Free Roam & simpan kredit"><LogOut size={12}/> Ekstraksi</button>}
         </div>
@@ -268,12 +283,12 @@ export function GameHud({
       <div className="sector-hud-bottom">
         <div className="sector-tactical-tools pointer-events-auto">
           <button type="button" className="sector-hud-icon sector-grenade" onClick={onThrowGrenade}
-            aria-label={`Granat ${hud.grenades}/${hud.maxGrenades}`} title="Granat (G / Klik Kanan)"
+            aria-label={`Granat ${hud.grenades}/${hud.maxGrenades}`} title={touchUi?"Granat":"Granat (G / Klik Kanan)"}
             disabled={hud.grenades<=0 || hud.grenadeCooldown>0.05}>
             <Bomb size={16}/><b className="font-mono-num">{hud.grenades}</b>
           </button>
           <button type="button" className={`sector-hud-icon ${hud.flashlightOn?'sector-tool-on':''}`}
-            aria-label="Senter" aria-pressed={hud.flashlightOn} onClick={onToggleFlashlight} title="Senter (F)"><Flashlight size={16}/></button>
+            aria-label="Senter" aria-pressed={hud.flashlightOn} onClick={onToggleFlashlight} title={touchUi?"Senter":"Senter (F)"}><Flashlight size={16}/></button>
         </div>
         <button type="button" className={`sector-weapon pointer-events-auto ${hud.weaponId==='plasma'?'sector-weapon-plasma':''}`}
           onClick={cycleWeapon} aria-label={`${activeWeapon.name}, ${hud.ammo} dari ${hud.maxAmmo}. Ketuk untuk ganti senjata`}

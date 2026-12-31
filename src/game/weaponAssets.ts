@@ -7,19 +7,22 @@ import type { WeaponId } from './types';
 export const WEAPON_ART = ['rifle','shotgun','smg','plasma','minigun'] as const;
 // These are rendering-only profile choices. The existing attachment and effect marker
 // are left untouched. New PBR meshes preserve the artist's embedded texture maps.
-const layout: Record<WeaponId, {yaw:number; length:number; height:number; file:string}> = {
+type ArtProfile=WeaponId|'compact-ember';
+export type WeaponArtFinish='original'|'ash'|'ocean'|'ember';
+const layout: Record<ArtProfile, {yaw:number; length:number; height:number; file:string}> = {
   rifle: {yaw:Math.PI/2,length:1.48,height:.51,file:'rifle-deep-pbr.glb'},
   shotgun: {yaw:-Math.PI/2,length:1.32,height:.43,file:'scatter-deep.glb'},
   smg: {yaw:Math.PI/2,length:.75,height:.43,file:'compact-deep-pbr.glb'},
+  'compact-ember': {yaw:Math.PI/2,length:.75,height:.43,file:'compact-ember-pbr.glb'},
   plasma: {yaw:Math.PI/2,length:1.46,height:.48,file:'plasma-deep-pbr.glb'},
   // Keep the existing licensed fictional heavy artwork; darken its finish rather than
   // substitute a real-world model. Decorative LEDs are smaller and less saturated.
   minigun: {yaw:Math.PI,length:1.45,height:.6,file:'minigun.glb'},
 };
 const loader = new GLTFLoader();
-const loaded = new Map<WeaponId,THREE.Group>();
-const pending = new Map<WeaponId,Promise<THREE.Group>>();
-function load(key:WeaponId) {
+const loaded = new Map<ArtProfile,THREE.Group>();
+const pending = new Map<ArtProfile,Promise<THREE.Group>>();
+function load(key:ArtProfile) {
   let task=pending.get(key);
   if (!task) {
     task=loader.loadAsync('/models/weapons/'+layout[key].file).then(asset=>{
@@ -43,7 +46,7 @@ export function disposeWeaponVisual(root:THREE.Object3D) {
 
 // View-only fit to the old attachment in game units. A separate outer pivot
 // leaves the author's transforms untouched.
-export function fitWeaponArt(model:THREE.Object3D,key:WeaponId,marker:THREE.Vector3):THREE.Group|null {
+export function fitWeaponArt(model:THREE.Object3D,key:ArtProfile,marker:THREE.Vector3):THREE.Group|null {
   const pivot=new THREE.Group();const oriented=new THREE.Group();pivot.add(oriented);oriented.add(model);
   const profile=layout[key];oriented.rotation.y=profile.yaw;
   pivot.updateMatrixWorld(true);
@@ -58,7 +61,7 @@ export function fitWeaponArt(model:THREE.Object3D,key:WeaponId,marker:THREE.Vect
   return pivot;
 }
 
-function artistCopy(source:THREE.Group,key:WeaponId,marker:THREE.Vector3) {
+function artistCopy(source:THREE.Group,key:ArtProfile,marker:THREE.Vector3) {
   const model=source.clone(true);
   const mapped=new Map<THREE.Material,THREE.Material>();
   const geometries=new Map<THREE.BufferGeometry,THREE.BufferGeometry>();
@@ -106,10 +109,10 @@ function artistCopy(source:THREE.Group,key:WeaponId,marker:THREE.Vector3) {
   return fitted;
 }
 
-function replace(group:THREE.Group,source:THREE.Group,key:WeaponId,marker:THREE.Vector3) {
+function replace(group:THREE.Group,source:THREE.Group,key:ArtProfile,marker:THREE.Vector3) {
   const artist=artistCopy(source,key,marker);
   if(!artist)return false;
-  const secondary=key==='smg'?artistCopy(source,key,marker):null;
+  const secondary=(key==='smg'||key==='compact-ember')?artistCopy(source,key,marker):null;
   disposeWeaponVisual(group);group.clear();delete group.userData.rotaryBarrels;
   group.add(artist);
   // Preserve the existing dual visual profile, not extra gameplay.
@@ -126,15 +129,63 @@ function replace(group:THREE.Group,source:THREE.Group,key:WeaponId,marker:THREE.
     }
     group.add(glow);group.userData.rotaryBarrels=glow;
   }
-  group.userData.artistReady=true;group.userData.artistProfile=key;return true;
+  group.userData.artistReady=true;group.userData.artistProfile=key;
+  applyWeaponFinish(group,group.userData.artFinish??'original');return true;
+}
+
+// Material copies belong to an individual visual. Capture untinted values once,
+// preserving original surface maps, and reset before applying any subsequent finish.
+const baseColors=new WeakMap<THREE.Material,THREE.Color>();
+const finishState=new WeakMap<THREE.Group,{finish:WeaponArtFinish;first:THREE.Object3D|undefined}>();
+const finishTints:Record<WeaponArtFinish,THREE.Color>={
+  original:new THREE.Color(1,1,1),
+  ash:new THREE.Color(1.25,1.20,1.16),
+  ocean:new THREE.Color(.55,.94,1.32),
+  ember:new THREE.Color(1.28,.64,.42),
+};
+export function applyWeaponFinish(group:THREE.Group,finish:WeaponArtFinish) {
+  if(!Object.hasOwn(finishTints,finish))finish='original';
+  group.userData.artFinish=finish;
+  // The optional Ember compact visual is a different authored decorative mesh,
+  // retaining the stock game item slot and all unrelated game data.
+  const base=group.userData.weaponArtBase as WeaponId|undefined;
+  const marker=group.userData.weaponArtMarker as THREE.Vector3|undefined;
+  if(base&&marker){
+    const desired:ArtProfile=base==='smg'&&finish==='ember'?'compact-ember':base;
+    if(group.userData.requestedArtistProfile!==desired)requestArtProfile(group,desired,marker);
+  }
+  const previous=finishState.get(group);
+  if(previous?.finish===finish&&previous.first===group.children[0])return;
+  const seen=new Set<THREE.Material>();
+  group.traverse(object=>{
+    const mesh=object as THREE.Mesh;
+    if(!mesh.isMesh)return;
+    const mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+    for(const mat of mats){
+      if(seen.has(mat)||!(mat instanceof THREE.MeshStandardMaterial))continue;
+      seen.add(mat);
+      let original=baseColors.get(mat);
+      if(!original){original=mat.color.clone();baseColors.set(mat,original);}
+      mat.color.copy(original).multiply(finishTints[finish]);
+    }
+  });
+  finishState.set(group,{finish,first:group.children[0]});
+}
+
+function requestArtProfile(group:THREE.Group,key:ArtProfile,marker:THREE.Vector3) {
+  group.userData.requestedArtistProfile=key;
+  const source=loaded.get(key);
+  if(source){if(group.userData.artistProfile!==key)replace(group,source,key,marker);return;}
+  void load(key).then(asset=>{
+    // An asynchronous load must not override a later player selection or dispose.
+    if(group.parent&&group.userData.requestedArtistProfile===key)replace(group,asset,key,marker);
+  }).catch(()=>{/* old placeholder stays visible */});
 }
 
 // Synchronous cache hit, async load on first equip. Never remove a visible
 // fallback until a valid non-empty artist mesh can be attached.
 export function upgradeWeaponVisual(group:THREE.Group,key:WeaponId,marker:THREE.Vector3) {
-  const source=loaded.get(key);
-  if(source){replace(group,source,key,marker);return;}
-  void load(key).then(asset=>{
-    if(group.parent)replace(group,asset,key,marker);
-  }).catch(()=>{/* old placeholder stays visible */});
+  group.userData.weaponArtBase=key;
+  group.userData.weaponArtMarker=marker.clone();
+  requestArtProfile(group,key,marker);
 }

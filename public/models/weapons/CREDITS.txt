@@ -68,3 +68,12 @@ above are included.
 dd63ef1a92989d7c5414ebc63bc0cdee5490636f3ca0cfb1ae0de5c9f411ee88  public/models/weapons/plasma-deep-pbr.glb
 8e18f5fc2f3864ed0cf4ae5613afa30ac630cad44608e34039be91893535e583  public/models/weapons/rifle-deep-pbr.glb
 c88b4e2c5b2b73ddbc79d9c89c8eec1d7ff6c2e37f5cb212ea505760bae29784  public/models/weapons/scatter-deep.glb
+
+## Aftermath wardrobe / Ember compact art
+An additional purely visual PBR prop from Quaternius' Sci-Fi Essentials Kit
+(CC0 1.0), optional when the compact slot uses the Ember cosmetic finish:
+`compact-ember-pbr.glb` corresponds to `q-scifi-ess-gun-revolver.glb` in the
+same pinned mirror. Original embedded textures and mesh are intact. No game
+attributes or effects change when the appearance is selected.
+Git blob: c32ba35ea86f3d4af191ec68c1ed0803d50ae44c.
+SHA-256: e062b838c83d81bd336395b7f541bd590dfb11ac77cfed170aea9f475e6e798f.

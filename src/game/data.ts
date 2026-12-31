@@ -509,10 +509,10 @@ export const MISSIONS: MissionDef[] = [
     biome: 'wasteland',
     difficulty: 'Bebas',
     description:
-      'Jelajahi peta acak 5 zona saling terhubung (Lapangan, Gudang, Hutan, Gedung, Lautan Kendaraan). Hancurkan peti, kumpulkan drop item, dan ikuti lintasan menyala antar sarang.',
+      'Jelajahi peta acak 5 zona saling terhubung (Lapangan, Gudang, Hutan, Gedung, Lautan Kendaraan). Temukan pos barter, gudang rahasia, lokasi jatuh, dan ikuti lintasan menyala antar sarang.',
     objective: 'Jelajahi semua zona, hancurkan sarang & kumpulkan kredit',
     rewardCredits: 350,
-    arenaRadius: 92,
+    arenaRadius: 102,
     terrainHeightAmp: 0.95,
     waves: [],
     nestCount: 4,

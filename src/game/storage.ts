@@ -20,6 +20,8 @@ export function loadSaveData(): SaveData {
       ...structuredClone(DEFAULT_SAVE),
       ...parsed,
       selectedOperative,
+      heroFinishes: Object.fromEntries(Object.entries(parsed.heroFinishes??{}).filter(([id,finish])=>['survivor-lis','survivor-matt'].includes(id)&&['original','ash','ocean','ember'].includes(String(finish)))),
+      weaponFinishes: Object.fromEntries(Object.entries(parsed.weaponFinishes??{}).filter(([id,finish])=>['rifle','shotgun','smg','plasma','minigun'].includes(id)&&['original','ash','ocean','ember'].includes(String(finish)))),
       homeTier: typeof parsed.homeTier==='number'&&Number.isFinite(parsed.homeTier)?Math.max(0,Math.min(2,Math.floor(parsed.homeTier))):0,
       aftermath: normalizeAftermath(parsed.aftermath),
       heroProgress: migrateHeroProgress({heroProgress:parsed.heroProgress,selectedOperative,totalKills:parsed.totalKills??0}),

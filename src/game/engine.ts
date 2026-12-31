@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import { eventPosition, nextEventKind, eventStatus, EVENT_LABELS, EVENT_COLORS, bossPhaseColor, type EventKind } from './worldEvents';
+import {preloadAftermathVehicleArt,readyAftermathVehicle,upgradeAftermathVehicleWhenReady,type AftermathVehicleAsset} from './aftermathVehicleArt';
+import {applyWardrobeFinish} from './wardrobeFinish';
+import {updateHeroPropDisplay} from './characterPose';
+import {applyWeaponFinish} from './weaponAssets';
+import { SUPPORT_SECONDS,SUPPORT_COLOR,supportCrateRoll,remainingSupport,createSupportHalo } from './supportCompanion';
 import { SurfaceImpact, type SurfaceKind } from './surfaceImpact';
 import { buildRuin, chooseRuin, containsRuin, toWorld, toLocal, resolveRuinMove, wallNear, wallNormal, wallSurface, wallCircles, RUIN_ENEMIES, RUIN_CRATES, RUIN_STAIRS, BUNKER_ENEMIES, BUNKER_CRATES, BUNKER_ENTRANCE, BUNKER_EXIT, BUNKER_GENERATOR, BUNKER_Y, LAB_Y, LAB_STAIRS, LAB_RETURN, LAB_ROOM_NAMES, bunkerRoom, bunkerWaypoint, clearRuinLane, ruinWalkNext, ruinRoomCenters, type RuinPlan, type RuinVisual } from './ruin';
 import { CinematicScatter } from './cinematicScatter';
 import {addDeepProp} from './deepProps';
 import {DeepRain,sectorWeather} from './deepWeather';
 import {createAftermathFence,createAftermathScreen,decorateAftermathVehicle,type AftermathArt} from './aftermathObjects';
+import {LivingCity,planLivingCity,reserveLivingCity,chooseAlienMutation,type CitySite} from './livingCity';
 import {AftermathHome,HOME_TIER_LABELS} from './aftermathHome';
 import {getHeroLevel,getHeroProgress} from './progression';
 import {enemyEvolution} from './enemyEvolution';
@@ -334,6 +340,8 @@ export class SectorZeroEngine {
   private playerRig: OperativeRig | null = null;
   private realisticChar: LoadedCharacterRig | null = null;
   private charLoadGen = 0;
+  private playerRigPending: Promise<void> = Promise.resolve();
+  private renderWaiters: Array<() => void> = [];
   private playerShadow: THREE.Mesh | null = null;
   private laserLine: THREE.Line;
   private playerX = 0;
@@ -385,6 +393,10 @@ export class SectorZeroEngine {
   private obstacles: ObstacleCollider[] = [];
   private reactiveScenery:ReactiveScenery[]=[];
   private aftermathHome:AftermathHome|null=null;
+  private livingCity:LivingCity|null=null;
+  private citySites:CitySite[]=[];
+  private crashGuard:EnemyEntity|null=null;
+  private marketTradeTimer=0;
   private barrels: BarrelEntity[] = [];
   private breakables: BreakableEntity[] = [];
   private nests: NestEntity[] = [];
@@ -405,6 +417,9 @@ export class SectorZeroEngine {
   private breakablesBroken = 0;
   private boostTimer = 0;
   private relicTimer = 0;
+  private droneTimer=0;
+  private dronePulse=0;
+  private droneArt:THREE.Group|null=null;
   private eventTimer = 18;
   private previousEvent: EventKind|null = null;
   private encounter: {kind:EventKind;x:number;z:number;age:number;marker:THREE.Group;payload:THREE.Group;actors:EnemyEntity[];npc?:LoadedCharacterRig}|null = null;
@@ -583,6 +598,14 @@ export class SectorZeroEngine {
     this.loop(this.lastTimestamp);
   }
 
+  /** Settles when the selected player model has resolved (or its safe fallback remains)
+   * and the engine has rendered a frame using that selection. */
+  public async waitForPlayerRig(): Promise<void> {
+    await this.playerRigPending;
+    if (this.disposed) return;
+    await new Promise<void>(resolve => this.renderWaiters.push(resolve));
+  }
+
   public getIsSoftwareGl(): boolean {
     return isSoftwareWebGL;
   }
@@ -599,6 +622,8 @@ export class SectorZeroEngine {
       this.aftermathHome?.setTier(this.save.homeTier??0);
     }
     this.audio.setSettings(nextSave.soundEnabled, nextSave.musicEnabled);
+    if(this.realisticChar&&!opChanged)applyWardrobeFinish(this.realisticChar.modelGroup,nextSave.heroFinishes?.[nextSave.selectedOperative]??'original');
+    if(this.playerRig)applyWeaponFinish(this.playerRig.gunMesh,nextSave.weaponFinishes?.[this.mode==='showcase'?nextSave.selectedWeapon:this.activeWeaponId]??'original');
 
     if (this.mode === 'showcase' && (opChanged || weaponChanged)) {
       this.rebuildPlayerRig(nextSave.selectedOperative, nextSave.selectedWeapon);
@@ -736,6 +761,17 @@ export class SectorZeroEngine {
     this.buildShowcaseScene();
   }
 
+  public tradeCityMarket(){
+    const market=this.citySites.find(s=>s.kind==='market');
+    if(this.mode!=='playing'||this.bunkerActive||!market||Math.hypot(this.playerX-market.x,this.playerZ-market.z)>3.4||this.marketTradeTimer>0)return;
+    if(this.creditsEarned<25){this.showBanner('BUTUH 25 KR DARI EKSPEDISI INI',2.4);return;}
+    this.creditsEarned-=25;this.marketTradeTimer=8;
+    this.playerHp=Math.min(this.playerMaxHp,this.playerHp+50);
+    this.playerShield=Math.min(this.playerMaxShield,this.playerShield+30);
+    this.ammoMap[this.activeWeaponId]=computeWeaponStats(this.save,this.activeWeaponId).magSize;
+    this.showBanner('BARTER · PEMULIHAN + AMUNISI',2.4);this.audio.playPickup();
+  }
+
   public togglePause(): boolean {
     if (this.mode === 'playing') {
       this.mode = 'paused';
@@ -834,7 +870,7 @@ export class SectorZeroEngine {
     this.betweenWaveTimer = 0;
     this.breakablesBroken = 0;
     this.boostTimer = 0;
-    this.relicTimer=0;this.eventTimer=18+Math.random()*10;this.previousEvent=null;
+    this.clearSupport();this.relicTimer=0;this.eventTimer=18+Math.random()*10;this.previousEvent=null;
     this.currentWaypointIndex = 0;
     this.currentZoneName = this.mission.type === 'boss' ? 'Kawah Inti' : 'Lapangan Utama';
 
@@ -903,7 +939,9 @@ export class SectorZeroEngine {
   }
 
   private clearDynamicScene() {
+    this.clearSupport();
     this.resetBunkerAreas();
+    this.livingCity?.dispose();this.livingCity=null;this.citySites=[];this.crashGuard=null;this.marketTradeTimer=0;
     this.aftermathHome?.dispose();this.aftermathHome=null;
     for(const x of this.reactiveScenery??[])x.art.dispose();this.reactiveScenery=[];
     this.rainVisual?.dispose();this.rainVisual=null;this.weatherClock=0;this.weatherLabel='SIANG';
@@ -1090,6 +1128,7 @@ export class SectorZeroEngine {
 
   private buildMissionWorld(mission: MissionDef) {
     this.applyBiomeAtmosphere(mission);
+    void preloadAftermathVehicleArt();
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     const layout=mission.type==='boss'?null:generateInterconnectedWorld(Math.floor(Math.random()*999999)+1,this.arenaRadius,mission.type==='freeroam');
     if(layout)styleAftermathWorld(layout,mission.id);
@@ -1110,6 +1149,21 @@ export class SectorZeroEngine {
         layout.breakables=layout.breakables.filter(p=>Math.hypot(p.x-home.x,p.z-home.z)>11);
         this.aftermathHome=new AftermathHome({x:home.x,z:home.z,y:this.groundHeightAt(home.x,home.z),tier:this.save.homeTier??0,lowDetail:isSoftwareWebGL,groundHeightAt:(x,z)=>this.groundHeightAt(x,z)});
         this.worldGroup.add(this.aftermathHome.group);
+      }
+      this.citySites=planLivingCity(layout,(p,r)=>containsRuin(plan,p,r+3)||
+        (!!home&&Math.hypot(p.x-home.x,p.z-home.z)<r+12));
+      reserveLivingCity(layout,this.citySites);
+      this.livingCity=new LivingCity({sites:this.citySites,groundHeightAt:(x,z)=>this.groundHeightAt(x,z),lowDetail:isSoftwareWebGL});
+      this.worldGroup.add(this.livingCity.group);
+      const crash=this.citySites.find(s=>s.kind==='crash');
+      if(crash){
+        const x=crash.x-Math.sin(crash.yaw)*4,z=crash.z-Math.cos(crash.yaw)*4;
+        const mesh=new THREE.Group(),artist=readyAftermathVehicle('helicopter',layout.seed,true);
+        mesh.position.set(x,this.groundHeightAt(x,z),z);mesh.rotation.y=crash.yaw+Math.PI/2;
+        this.worldGroup.add(mesh);
+        if(artist)mesh.add(artist);else void upgradeAftermathVehicleWhenReady(mesh,'helicopter',layout.seed,true);
+        const visual=decorateAftermathVehicle(mesh,{seed:layout.seed});
+        this.registerReactive('vehicle',visual,{x,z,radius:2.8,art:visual.group,surface:'vehicle'},160);
       }
     }
 
@@ -1330,6 +1384,9 @@ export class SectorZeroEngine {
     // Place all zone props (warehouses, trees, buildings, wrecked cars, streetlamps, cover)
     for (const p of layout.props) {
       let mesh: THREE.Group;
+      const heavyArt:AftermathVehicleAsset|null=mission.type==='freeroam'?
+        (p.kind==='car_truck'?(p.variant%3===0?'tank':p.variant%3===1?'armored':null):
+        (p.kind==='car_bus'&&!this.citySites.some(s=>s.kind==='crash')&&p.variant%2===0?'helicopter':null)):null;
       if (p.kind === 'tree_pine') {
         mesh = buildTreeProp(false, p.variant, p.scale);
       } else if (p.kind === 'tree_dead') {
@@ -1339,7 +1396,14 @@ export class SectorZeroEngine {
       } else if (p.kind === 'warehouse') {
         mesh = buildWarehouseProp(metalTex);
       } else if (p.kind === 'car_sedan' || p.kind === 'car_truck' || p.kind === 'car_bus') {
-        if(p.kind==='car_sedan'&&p.variant%2===0){
+        if(heavyArt){
+          mesh=new THREE.Group();
+          const artist=readyAftermathVehicle(heavyArt,p.variant,p.variant%2===0);
+          if(artist)mesh.add(artist);else{
+            mesh.add(buildWreckedVehicleProp(p.kind,p.variant));
+            void upgradeAftermathVehicleWhenReady(mesh,heavyArt,p.variant,p.variant%2===0);
+          }
+        }else if(p.kind==='car_sedan'&&p.variant%2===0){
           mesh=new THREE.Group();addDeepProp(mesh,'covered_car',{x:0,y:0,z:0,width:2.7,height:1.7,depth:5.1});
         }else mesh = buildWreckedVehicleProp(p.kind, p.variant);
       } else if (p.kind === 'streetlamp') {
@@ -1363,7 +1427,7 @@ export class SectorZeroEngine {
         if(p.kind.startsWith('car')){
           const visual=decorateAftermathVehicle(mesh,{seed:p.variant+13});
           collider.art=visual.group;
-          this.registerReactive('vehicle',visual,collider,120);
+          this.registerReactive('vehicle',visual,collider,heavyArt==='tank'?185:heavyArt==='armored'?150:120);
         }else this.obstacles.push(collider);
       }
     }
@@ -1407,6 +1471,7 @@ export class SectorZeroEngine {
         (this.ruinPlan&&containsRuin(this.ruinPlan,{x,z},5))||
         (this.aftermathHome&&Math.hypot(x-this.aftermathHome.group.position.x,z-this.aftermathHome.group.position.z)<11)||
         this.obstacles.some(o=>Math.hypot(o.x-x,o.z-z)<o.radius+2.2)||
+        this.citySites.some(o=>Math.hypot(o.x-x,o.z-z)<o.radius+2.2)||
         usedReactive.some(o=>Math.hypot(o.x-x,o.z-z)<4))return;
       const art=kind==='fence'?createAftermathFence({width:3.2,height:2.5,seed}):createAftermathScreen({width:2.8,height:1.6,seed});
       art.group.position.set(x,this.groundHeightAt(x,z),z);art.group.rotation.y=yaw;this.worldGroup.add(art.group);
@@ -1550,6 +1615,7 @@ export class SectorZeroEngine {
     const op = getOperative(opId);
     const rig = buildOperativeModel(op, weaponId);
     this.playerRig = rig;
+    applyWeaponFinish(rig.gunMesh,this.save.weaponFinishes?.[weaponId]??'original');
     rig.weaponMount.visible=this.mode!=='showcase';
     rig.flashlightMount.visible=this.mode!=='showcase';
     rig.root.position.set(this.playerX, this.groundHeightAt(this.playerX, this.playerZ), this.playerZ);
@@ -1570,7 +1636,7 @@ export class SectorZeroEngine {
     this.entityGroup.add(this.playerShadow);
 
     // Asynchronously load & swap in the realistic rigged 3D GLB character
-    void createRealisticCharacterRig(op).then((loaded) => {
+    this.playerRigPending = createRealisticCharacterRig(op).then((loaded) => {
       if (!loaded) return;
       if (this.disposed || gen !== this.charLoadGen || this.playerRig !== rig) {
         loaded.dispose();
@@ -1578,6 +1644,7 @@ export class SectorZeroEngine {
       }
 
       this.realisticChar = loaded;
+      applyWardrobeFinish(loaded.modelGroup,this.save.heroFinishes?.[this.save.selectedOperative]??'original');
       rig.weaponMount.visible=this.mode!=='showcase';
       rig.flashlightMount.visible=this.mode!=='showcase';
       // Hide procedural body parts but keep weaponMount, muzzlePoint, flashlightMount & shieldShell active!
@@ -1593,6 +1660,8 @@ export class SectorZeroEngine {
       // Adjust weapon & shoulder flashlight cleanly to match the realistic soldier's proportions
       rig.weaponMount.position.set(0.32, 1.32, 0.34);
       rig.flashlightMount.position.set(-0.28, 1.66, 0.28);
+    }).catch(() => {
+      // Model/texture errors retain the immediate renderable procedural fallback.
     });
   }
 
@@ -1607,6 +1676,7 @@ export class SectorZeroEngine {
     this.reloadTimer = 0;
     this.fireTimer = 0.14;
     this.playerRig?.setWeapon(weaponId);
+    if(this.playerRig)applyWeaponFinish(this.playerRig.gunMesh,this.save.weaponFinishes?.[weaponId]??'original');
     this.updateLaserColor(weaponId);
     this.audio.playUiClick();
   }
@@ -1673,6 +1743,16 @@ export class SectorZeroEngine {
       damage = Math.round(damage * (1 + (mNum - 1) * 0.12));
     }
 
+    const mutation=this.mission.type==='freeroam'&&!elite?chooseAlienMutation(kind):null;
+    if(mutation){hp=Math.round(hp*mutation.hp);speed*=mutation.pace;rig.body.scale.setScalar(mutation.size);}
+    const tintMutation=(artist:ArtistAlien)=>{
+      if(!mutation)return;
+      artist.group.scale.setScalar(mutation.size);
+      artist.group.traverse(obj=>{const m=obj as THREE.Mesh;if(!m.isMesh)return;
+        for(const mat of Array.isArray(m.material)?m.material:[m.material])if(mat instanceof THREE.MeshStandardMaterial)mat.color.multiply(new THREE.Color(mutation.tint));
+      });
+    };
+    if(initialArtist)tintMutation(initialArtist);
     const level=getHeroLevel(this.save);
     const evolution=enemyEvolution(level,0,elite==='Raja Abyssal');
     const storyScale=afterMathDifficulty(this.save,this.mission.id);
@@ -1742,7 +1822,7 @@ export class SectorZeroEngine {
     const bind=()=> {
       if(this.disposed||!this.enemies.includes(ent)||ent.artist)return;
       const artist=makeArtistAlien(kind,elite);
-      if(artist){attachArtistAlien(rig,artist);ent.artist=artist;}
+      if(artist){tintMutation(artist);attachArtistAlien(rig,artist);ent.artist=artist;}
     };
     bind();if(!ent.artist)void preloadAlienAssets().then(bind);
     if (kind === 'boss') {
@@ -1802,7 +1882,7 @@ export class SectorZeroEngine {
       if(this.eventTimer>0||this.enemies.length>18)return;
       const spot=eventPosition({x:this.playerX,z:this.playerZ},this.arenaRadius,this.obstacles.concat(this.nests.filter(n=>n.alive).map(n=>({x:n.x,z:n.z,radius:4}))));
       if(!spot||(this.ruinPlan&&containsRuin(this.ruinPlan,spot,5))){this.eventTimer=5;return;}
-      const kind=nextEventKind(this.previousEvent,this.enemies.some(e=>!!e.elite));
+      const kind=nextEventKind(this.previousEvent,this.enemies.some(e=>!!e.elite),Math.random,sectorWeather(this.weatherClock).night>.6);
       const color=EVENT_COLORS[kind],marker=new THREE.Group(),payload=new THREE.Group();
       marker.position.set(spot.x,this.groundHeightAt(spot.x,spot.z)+.18,spot.z);
       marker.add(this.makeEncounterRing(2.7,color,.88),payload);
@@ -1827,8 +1907,8 @@ export class SectorZeroEngine {
         const actor=this.spawnEnemy('brute',spot.x,spot.z,'Raja Obsidian');
         actor.hp=Math.round(actor.hp*1.4);actor.maxHp=actor.hp;e.actors.push(actor);
         this.audio.playBossRoar();
-      }else if(kind==='swarm'||kind==='rescue'){
-        const count=kind==='swarm'?5:3;
+      }else if(kind==='swarm'||kind==='rescue'||kind==='blackout'){
+        const count=kind==='blackout'?6:kind==='swarm'?5:3;
         for(let i=0;i<count;i++){
           const a=i/count*Math.PI*2;
           const [x,z]=this.resolveObstacles(spot.x+Math.cos(a)*4,spot.z+Math.sin(a)*4,.92);
@@ -2066,12 +2146,46 @@ export class SectorZeroEngine {
     const o:ReactiveScenery={kind,art,collider,hp:maxHp,maxHp};collider.reactive=o;
     this.reactiveScenery.push(o);this.obstacles.push(collider);
   }
+  private clearSupport(){
+    if(this.droneArt){const authored=this.droneArt.getObjectByName('support-artist-holder');authored?.removeFromParent();this.releaseEventArt(this.droneArt);this.droneArt=null;}
+    this.droneTimer=0;this.dronePulse=0;
+  }
+  private updateSupport(dt:number,elapsedSec:number){
+    if(this.droneTimer<=0)return;
+    this.droneTimer=remainingSupport(this.droneTimer,dt);
+    if(this.droneTimer<=0){this.clearSupport();this.showBanner('DUKUNGAN DRONE SELESAI',1.4);return;}
+    if(!this.droneArt){this.droneArt=createSupportHalo();this.scene.add(this.droneArt);
+      const holder=new THREE.Group();holder.name='support-artist-holder';holder.position.y=.25;this.droneArt.add(holder);
+      const actor=readyAftermathVehicle('companion');if(actor)holder.add(actor);else void upgradeAftermathVehicleWhenReady(holder,'companion');
+    }
+    const art=this.droneArt;art.position.set(this.playerX+1.6*Math.sin(elapsedSec*.9),this.groundHeightAt(this.playerX,this.playerZ)+3.5+.16*Math.sin(elapsedSec*4),this.playerZ+1.6*Math.cos(elapsedSec*.9));
+    art.rotation.y=elapsedSec*1.8;
+    this.dronePulse-=dt;
+    // Fictional area bonus; no projectile or real-world vehicle control system.
+    if(this.dronePulse<=0){this.dronePulse=1.3;
+      const p={x:this.playerX,z:this.playerZ};
+      const plan=this.ruinPlan;
+      const nearby=this.enemies.filter(e=>e.hp>0&&Math.hypot(e.x-p.x,e.z-p.z)<5.4&&(!plan||((this.bunkerActive||containsRuin(plan,p,-.4)===containsRuin(plan,e,-.4))&&clearRuinLane(plan,p,e,.08)))).slice(0,4);
+      if(nearby.length){this.spawnShockwave(p.x,this.groundHeightAt(p.x,p.z)+.3,p.z,5.4,SUPPORT_COLOR,.45);
+        for(const e of nearby)this.damageEnemy(e,18,0,0,0);}
+    }
+  }
   private damageReactive(o:ReactiveScenery,amount:number){
     if(o.hp<=0)return;
     o.hp=Math.max(0,o.hp-Math.max(0,amount));
     o.art.update(0,o.hp/o.maxHp,true);
     if(o.hp===0){
       this.breakablesBroken++;this.score+=45;
+      if(o.kind==='vehicle'){
+        // Cosmetic wreck burst, no additional chain damage.
+        const {x,z}=o.collider,y=this.groundHeightAt(x,z)+1.1;
+        this.audio.playExplosion();
+        this.spawnShockwave(x,y,z,5.0,'#fb923c',.55);
+        this.spawnParticles(x,y,z,'#ffb15c',18,8,.65);
+        this.spawnParticles(x,y+.5,z,'#30343a',12,3,1.6);
+        this.explosionLight.color.set('#ff9638');this.explosionLight.position.set(x,y+1.5,z);this.explosionLight.intensity=32;this.explosionLightTimer=.4;
+        this.addDecal(x,z,2.6);
+      }
       if(o.kind!=='vehicle')this.obstacles=this.obstacles.filter(c=>c!==o.collider);
       this.spawnParticles(o.collider.x,this.groundHeightAt(o.collider.x,o.collider.z)+.5,o.collider.z,'#a5adb5',10,5,.38);
     }
@@ -2101,6 +2215,7 @@ export class SectorZeroEngine {
 
       // Randomized loot drop table!
       const roll = Math.random();
+      if(supportCrateRoll(br.kind)){this.spawnPickup(br.x,br.z,'drone',SUPPORT_SECONDS);return;}
       if (br.kind === 'bio_pod') {
         if (roll < 0.25) {
           this.spawnEnemy('crawler', br.x, br.z);
@@ -2326,6 +2441,8 @@ export class SectorZeroEngine {
       });
       const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), mat);
       group.add(gem);
+    } else if (type==='drone') {
+      group.add(createSupportHalo());
     } else if (type === 'relic') {
       const mat=new THREE.MeshStandardMaterial({color:'#c084fc',emissive:'#a855f7',emissiveIntensity:2.8,metalness:.3,roughness:.2});
       group.add(new THREE.Mesh(new THREE.IcosahedronGeometry(.46,0),mat));
@@ -2362,7 +2479,7 @@ export class SectorZeroEngine {
     }
     group.position.set(x, this.groundHeightAt(x, z) + 0.65, z);
     this.entityGroup.add(group);
-    this.pickups.push({ type, x, z, value, life: type==='relic'?45:28, mesh: group });
+    this.pickups.push({ type, x, z, value, life: type==='relic'||type==='drone'?45:28, mesh: group });
   }
 
   private spawnParticles(x: number, y: number, z: number, color: string, count: number, speed: number, life: number) {
@@ -2703,9 +2820,10 @@ export class SectorZeroEngine {
       this.playerRig.recoilOffset = THREE.MathUtils.damp(this.playerRig.recoilOffset, 0, 14, dt);
       this.playerRig.gunMesh.position.z = -this.playerRig.recoilOffset;
 
+      const displayingProp=this.dashTimer<=0&&this.reloadTimer<=0&&(this.mouseDown||(this.aimTouch.held&&aimLen>.13)||(this.aiEnabled&&!this.aimTouch.held&&decision.fire));
       if (this.realisticChar) {
         const speedRatio = this.dashTimer > 0 ? 1.6 : moveLen * (this.boostTimer > 0 ? 1.25 : 0.95);
-        this.realisticChar.updateLocomotion(dt, speedRatio, moveLen<.10&&this.dashTimer<=0&&this.reloadTimer<=0&&(this.mouseDown||(this.aimTouch.held&&aimLen>.13)||(this.aiEnabled&&!this.aimTouch.held&&decision.fire)));
+        this.realisticChar.updateLocomotion(dt, speedRatio, displayingProp,this.playerRig.currentWeaponId==='smg');
         this.playerRig.body.position.y = 0;
       } else {
         const stride = moveLen > 0 ? Math.sin(this.playerWalkPhase) * 0.62 : 0;
@@ -2714,6 +2832,9 @@ export class SectorZeroEngine {
         this.playerRig.body.position.y = moveLen > 0 ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.08 : 0;
       }
 
+      updateHeroPropDisplay(this.playerRig.gunMesh,dt,displayingProp,this.playerRig.recoilOffset);
+      applyWeaponFinish(this.playerRig.gunMesh,this.save.weaponFinishes?.[this.activeWeaponId]??'original');
+      this.laserLine.visible=displayingProp;
       const sMat = this.playerRig.shieldShell.material as THREE.MeshBasicMaterial;
       sMat.color.set(this.relicTimer>0?'#d946ef':'#38bdf8');
       sMat.opacity = Math.max(this.shieldFlash * 0.42,this.relicTimer>0?.10+.035*Math.sin(elapsedSec*4):0);
@@ -2768,7 +2889,26 @@ export class SectorZeroEngine {
     this.sunLight.target.position.set(this.playerX, py, this.playerZ);
 
     this.updateDeepWeather(dt);
-    for(const o of this.reactiveScenery??[])o.art.update(dt,o.hp/o.maxHp,true);
+    const blackout=this.encounter?.kind==='blackout'&&!this.bunkerActive&&!this.indoors;
+    if(blackout){this.sunLight.intensity*=.3;this.hemiLight.intensity*=.5;this.flashLight.intensity=Math.max(28,this.flashLight.intensity);}
+    for(const o of this.reactiveScenery??[])o.art.update(dt,o.hp/o.maxHp,!blackout);
+    this.marketTradeTimer=Math.max(0,this.marketTradeTimer-dt);
+    if(this.livingCity&&!this.bunkerActive&&!this.indoors){
+      if(this.crashGuard&&!this.enemies.includes(this.crashGuard)){
+        const crash=this.citySites.find(s=>s.kind==='crash');this.crashGuard=null;
+        if(crash){this.spawnPickup(crash.x,crash.z,'relic',180);this.spawnPickup(crash.x+1,crash.z,'drone',SUPPORT_SECONDS);this.showBanner('LOKASI JATUH · SUPLAI LANGKA TERBUKA',3);}
+      }
+      const found=this.livingCity.update(dt,{x:this.playerX,z:this.playerZ},sectorWeather(this.weatherClock).night>.6);
+      if(found){
+        if(found.kind==='market'){this.spawnPickup(found.x,found.z,'medkit',40);this.spawnPickup(found.x+.6,found.z,'ammo',1);this.showBanner('PENYINTAS · SUPLAI SELAMAT DATANG',3);}
+        else if(found.kind==='crash'){
+          const [x,z]=this.resolveObstacles(found.x+3,found.z+2,1.25);
+          this.crashGuard=this.spawnEnemy('brute',x,z,'Raja Obsidian');
+          this.showBanner('HELIKOPTER JATUH · KALAHKAN PENJAGA',3);
+        }
+        else{this.spawnPickup(found.x,found.z,'credit',120);this.spawnPickup(found.x+.8,found.z,'relic',80);this.showBanner('RAHASIA DITEMUKAN · '+found.label.toUpperCase(),3);}
+      }
+    }
     if(!this.bunkerActive&&this.aftermathHome){
       this.aftermathHome.update(dt,{x:this.playerX,z:this.playerZ,y:this.groundHeightAt(this.playerX,this.playerZ)},this.pickups);
       const h=this.aftermathHome.group.position;
@@ -2847,6 +2987,7 @@ export class SectorZeroEngine {
 
     // Update pickups
     this.updatePickups(dt, pStats.pickupMagnetRange, elapsedSec);
+    this.updateSupport(dt,elapsedSec);
 
     // Update particles & shockwaves
     this.updateFx(dt);
@@ -3444,6 +3585,9 @@ export class SectorZeroEngine {
         } else if (p.type === 'credit') {
           this.creditsEarned += p.value;
           this.score += p.value * 2;
+        } else if(p.type==='drone'){
+          this.droneTimer=SUPPORT_SECONDS;this.dronePulse=0;
+          this.showBanner('DRONE SUPPORT · 24 DETIK',3);
         } else if (p.type === 'relic') {
           this.relicTimer=24;this.boostTimer=Math.max(this.boostTimer,24);
           this.playerShield=this.playerMaxShield;this.shieldFlash=.9;
@@ -3463,7 +3607,7 @@ export class SectorZeroEngine {
       }
 
       if (collected || p.life <= 0) {
-        this.entityGroup.remove(p.mesh);
+        if(p.type==='drone')this.releaseEventArt(p.mesh);else this.entityGroup.remove(p.mesh);
         this.pickups.splice(i, 1);
       }
     }
@@ -3568,6 +3712,9 @@ export class SectorZeroEngine {
       breakablesBroken: this.breakablesBroken,
       boostTimer: this.boostTimer,
       relicTimer:this.relicTimer,
+      droneTimer:this.droneTimer,
+      citySites:this.bunkerActive?[]:this.citySites.map(({kind,x,z,label})=>({kind,x,z,label})),
+      cityMarketNearby:!this.bunkerActive&&this.marketTradeTimer<=0&&this.citySites.some(s=>s.kind==='market'&&Math.hypot(s.x-this.playerX,s.z-this.playerZ)<3.4),
       bunkerStatus:this.bunkerActive?{inside:true,power:this.bunkerPower,done:this.bunkerBlackoutDone,exit:BUNKER_EXIT,generator:this.labActive?null:BUNKER_GENERATOR,level:this.labActive?2:1,labEntry:this.labActive?null:LAB_STAIRS,visited:[...(this.labActive?this.labVisited:this.bunkerVisited)],safe:[0,1,2,3,4].filter(room=>!(this.enemies??[]).some(e=>e.hp>0&&bunkerRoom(e.z)===room)),distance:Math.round(Math.hypot(this.playerX-BUNKER_GENERATOR.x,this.playerZ-BUNKER_GENERATOR.z))}:this.ruinPlan&&this.indoors?{inside:false,power:true,done:false,exit:toWorld(this.ruinPlan,RUIN_STAIRS),generator:null,distance:Math.round(Math.hypot(this.playerX-toWorld(this.ruinPlan,RUIN_STAIRS).x,this.playerZ-toWorld(this.ruinPlan,RUIN_STAIRS).z))}:null,
       ruinStatus:this.ruinPlan?{inside:this.indoors,remaining:this.ruinActors.filter(a=>this.enemies.includes(a)).length,cleared:this.ruinRewarded,entry:toWorld(this.ruinPlan,{x:0,z:17}),distance:Math.round(Math.hypot(this.playerX,this.playerZ)),entryDistance:Math.round(Math.hypot(this.playerX-toWorld(this.ruinPlan,{x:0,z:17}).x,this.playerZ-toWorld(this.ruinPlan,{x:0,z:17}).z))}:null,
       worldEvent:this.encounter?{label:EVENT_LABELS[this.encounter.kind],color:EVENT_COLORS[this.encounter.kind],x:this.encounter.x,z:this.encounter.z,distance:Math.round(Math.hypot(this.encounter.x-this.playerX,this.encounter.z-this.playerZ)),seconds:Math.max(0,Math.ceil(65-this.encounter.age)),remaining:this.encounter.actors.filter(a=>this.enemies.includes(a)).length}:null,
@@ -3618,6 +3765,7 @@ export class SectorZeroEngine {
       this.renderer.render(this.scene, this.camera);
     }
 
+    for (const ready of this.renderWaiters.splice(0)) ready();
     this.scheduleNextFrame();
   };
 
@@ -3730,6 +3878,7 @@ export class SectorZeroEngine {
 
   public dispose() {
     this.disposed = true;
+    for (const ready of this.renderWaiters.splice(0)) ready();
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
 
@@ -3755,7 +3904,8 @@ export class SectorZeroEngine {
       this.realisticChar = null;
     }
 
-    this.clearEncounter();this.clearBossEffects();this.ruinVisual?.dispose();
+    this.clearSupport();this.clearEncounter();this.clearBossEffects();this.ruinVisual?.dispose();
+    this.livingCity?.dispose();this.livingCity=null;this.citySites=[];
     this.aftermathHome?.dispose();this.aftermathHome=null;for(const x of this.reactiveScenery??[])x.art.dispose();this.reactiveScenery=[];
     this.rainVisual?.dispose();this.rainVisual=null;
     this.surfaceImpact.dispose();

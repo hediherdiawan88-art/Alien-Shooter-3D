@@ -136,7 +136,11 @@ export interface WeaponUpgradeState {
   mag: number; // 1..5
 }
 
+export type WeaponFinish='original'|'ash'|'ocean'|'ember';
+
 export interface SaveData {
+  weaponFinishes?:Partial<Record<WeaponId,WeaponFinish>>;
+  heroFinishes?:Partial<Record<OperativeId,WeaponFinish>>;
   credits: number;
   /** Progress is per hero; optional for 0.8.0 backwards compatibility. */
   heroProgress?: Partial<Record<OperativeId, HeroProgress>>;
@@ -172,7 +176,7 @@ export interface ComputedWeaponStats {
 
 export type ZoneId = 'field' | 'warehouse' | 'forest' | 'city' | 'vehicles';
 export type BreakableKind = 'wood_crate' | 'supply_crate' | 'bio_pod' | 'scrap_box';
-export type PickupType = 'medkit' | 'credit' | 'ammo' | 'shield' | 'boost' | 'relic';
+export type PickupType = 'medkit' | 'credit' | 'ammo' | 'shield' | 'boost' | 'relic' | 'drone';
 
 export interface WorldZoneSummary {
   id: ZoneId;
@@ -244,6 +248,9 @@ export interface HudSnapshot {
   breakablesBroken: number;
   boostTimer: number;
   relicTimer?: number;
+  droneTimer?: number;
+  citySites?:Array<{kind:'market'|'cache'|'crash';x:number;z:number;label:string}>;
+  cityMarketNearby?:boolean;
   weatherLabel?:string;
   bunkerStatus?: {inside:boolean;power:boolean;done:boolean;exit:{x:number;z:number};generator:{x:number;z:number}|null;distance:number;level?:1|2;labEntry?:{x:number;z:number}|null;visited?:number[];safe?:number[]}|null;
   ruinStatus?: {inside:boolean;remaining:number;cleared:boolean;entry:{x:number;z:number};distance:number;entryDistance:number}|null;

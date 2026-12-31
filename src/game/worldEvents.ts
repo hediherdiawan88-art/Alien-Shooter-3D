@@ -1,8 +1,8 @@
 // Optional encounters in the fictional Free Roam world, independent of story goals.
 import type { Circle, Point } from './survivorAi';
-export type EventKind='supply'|'rescue'|'swarm'|'elite';
-export const EVENT_LABELS:Record<EventKind,string>={supply:'Kapsul suplai',rescue:'Sinyal penyintas',swarm:'Invasi alien',elite:'Raja langka'};
-export const EVENT_COLORS:Record<EventKind,string>={supply:'#38bdf8',rescue:'#34d399',swarm:'#fb923c',elite:'#d946ef'};
+export type EventKind='supply'|'rescue'|'swarm'|'elite'|'blackout';
+export const EVENT_LABELS:Record<EventKind,string>={supply:'Kapsul suplai',rescue:'Sinyal penyintas',swarm:'Invasi alien',elite:'Raja langka',blackout:'Sirene malam · Blackout'};
+export const EVENT_COLORS:Record<EventKind,string>={supply:'#38bdf8',rescue:'#34d399',swarm:'#fb923c',elite:'#d946ef',blackout:'#f87171'};
 export const EVENT_KINDS:EventKind[]=['supply','rescue','swarm','elite'];
 export function eventPosition(player:Point,radius:number,obstacles:Circle[],rng=Math.random):Point|null {
  for(let i=0;i<36;i++){
@@ -12,8 +12,8 @@ export function eventPosition(player:Point,radius:number,obstacles:Circle[],rng=
  }
  return null;
 }
-export function nextEventKind(last:EventKind|null,elitePresent:boolean,rng=Math.random):EventKind{
- const candidates=EVENT_KINDS.filter(k=>k!==last&&(!elitePresent||k!=='elite'));
+export function nextEventKind(last:EventKind|null,elitePresent:boolean,rng=Math.random,night=false):EventKind{
+ const candidates=(night?[...EVENT_KINDS,'blackout' as const]:EVENT_KINDS).filter(k=>k!==last&&(!elitePresent||k!=='elite'));
  return candidates[Math.min(candidates.length-1,Math.floor(rng()*candidates.length))];
 }
 export function eventStatus(kind:EventKind,age:number,near:boolean,remaining:number):'wait'|'complete'|'expired'{

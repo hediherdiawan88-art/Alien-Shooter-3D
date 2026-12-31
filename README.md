@@ -84,3 +84,11 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - Lis and Matt now use custom, more natural adult human models generated with Ara 3D Gen 0.34.0 from CC0 MakeHuman data, with credited CC BY Ara wardrobe. Three actual CC0 Quaternius Universal Animation Library clips are retargeted to each new rig, plus Ara's stationary cosmetic pose. Meshopt-compressed local GLBs and textures, no new network access; [asset credits](public/models/real-heroes/CREDITS.md).
 - Existing hero IDs, unlocks, XP, skills and combat behavior are unchanged. Ordinary locomotion remains upright, menu remains unarmed; previous artist avatars stay as fallback.
 - Android version code 11; same package/signing key.
+
+## 0.10.0 — Aftermath: Pertahanan Terakhir Kemanusiaan
+
+- Loading sinematik mengikuti kesiapan model/renderer; Exit dashboard mengonfirmasi dan menyimpan progres. Android menyembunyikan petunjuk keyboard dan fullscreen desktop.
+- Lis dan Matt tetap memakai wajah dan rig Ara/MakeHuman; pelapis warna pakaian diperbarui. Animasi kosmetik aksesori tersandang saat tidak menyerang, pose lengan ketika berjalan/berlari sambil menyerang. Pilihan finishing original/ash/ocean/ember untuk senjata serta perlengkapan Lis/Matt di bengkel dan aset compact Ember CC0 tambahan; atribut permainan tidak berubah.
+- Free Roam diperluas (radius 92 → 102) dan menambahkan pos barter penyintas (suplai gratis pertama, barter eksplisit dengan 25 KR yang dihasilkan pada ekspedisi), gudang rahasia, dan lokasi helikopter jatuh jika plot tersedia. Penjaga alien fiktif dan relik langka. Event sirene/blackout malam dan mutasi terbatas alien biasa.
+- Crate tertentu berpeluang menghadiahkan pendamping drone fiktif 24 detik; efek area bonus permainan dengan indikator waktu. Kendaraan tambahan memakai empat aset GLB seniman CC0 (tank, helikopter, pickup lapis baja, robot terbang); prop kendaraan memiliki efek hancur visual, asap/serpihan dan bangkai tetap terlihat. Tidak ada simulasi perangkat nyata.
+- Aset berlisensi: lihat `public/models/aftermath-vehicles/CREDITS.md`, `public/models/weapons/CREDITS.txt`, `public/models/real-heroes/CREDITS.md`. Model kendaraan baru artist-authored, stylized (bukan fotorealistik). Build Android tetap offline dan kompatibel dengan simpanan sebelumnya.

@@ -50,8 +50,23 @@ public final class MainActivity extends Activity {
             }
         });
         game.setWebChromeClient(new WebChromeClient());
+        // Only the packaged local origin is allowed to load; the bridge cannot read files,
+        // contacts, permissions or network state. Its sole operation exits this game task.
+        game.addJavascriptInterface(new ExitBridge(), "SectorZeroApp");
         setContentView(game);immersive();
         game.loadUrl("https://"+HOST+"/index.html");
+    }
+    public final class ExitBridge {
+        @JavascriptInterface public void exitGame() {
+            runOnUiThread(() -> {
+                if (game==null || isFinishing()) return;
+                String current=game.getUrl();
+                if (current==null || !local(Uri.parse(current))) return;
+                game.postDelayed(() -> {
+                    if(!isFinishing()) finishAndRemoveTask();
+                }, 120L);
+            });
+        }
     }
     private static boolean local(Uri u) {
         return "https".equals(u.getScheme())&&HOST.equals(u.getHost())&&(u.getPort()==-1||u.getPort()==443);
