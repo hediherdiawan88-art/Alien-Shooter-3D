@@ -230,6 +230,7 @@ export interface HudSnapshot {
   breakablesBroken: number;
   boostTimer: number;
   relicTimer?: number;
+  ruinStatus?: {inside:boolean;remaining:number;cleared:boolean;entry:{x:number;z:number};distance:number;entryDistance:number}|null;
   worldEvent?: {label:string;color:string;x:number;z:number;distance:number;seconds:number;remaining:number}|null;
   minimapPlayer: { x: number; z: number; yaw: number };
   minimapEnemies: Array<{ x: number; z: number; kind: EnemyKind }>;

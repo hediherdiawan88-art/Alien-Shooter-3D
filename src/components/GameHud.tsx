@@ -86,7 +86,7 @@ export function GameHud({
     if(loadout.length<2) return;
     onSelectSlot((loadout.indexOf(hud.weaponId)+1)%loadout.length);
   };
-  const objective=hud.isFreeRoam ? `Sarang ${hud.nestsDestroyed}/${hud.totalNests}`
+  const objective=hud.ruinStatus?.inside ? (hud.ruinStatus.cleared?'Gedung aman':`Alien ${hud.ruinStatus.remaining}`) : hud.isFreeRoam ? `Sarang ${hud.nestsDestroyed}/${hud.totalNests}`
     : hud.bossName ? `Bos · Fase ${hud.bossPhase}` : `Gel. ${hud.wave}/${hud.totalWaves}`;
   return (
     <div className="sector-hud pointer-events-none fixed inset-0 z-20">
@@ -109,6 +109,7 @@ export function GameHud({
             <MapPin size={11}/><span>{hud.activeWaypointName}</span><b>{hud.activeWaypointDist}m</b>
           </div>}
           {hud.boostTimer>0.1 && <div className="sector-bonus font-mono-num"><Zap size={11}/> {hud.boostTimer.toFixed(1)}d</div>}
+          {hud.ruinStatus&&<div className="sector-event" style={{color:'#34d399'}}><MapPin size={11}/><span>{hud.ruinStatus.inside?'KELUAR · panah hijau':'⌂ '+hud.ruinStatus.distance+'m · Gedung '+hud.ruinStatus.entryDistance+'m'}</span></div>}
           {hud.worldEvent && <div className="sector-event" style={{color:hud.worldEvent.color}}><MapPin size={11}/><span>{hud.worldEvent.label} · {hud.worldEvent.distance}m · {hud.worldEvent.seconds}d{hud.worldEvent.remaining>0?' · '+hud.worldEvent.remaining+' alien':''}</span></div>}
           {(hud.relicTimer??0)>0.1 && <div className="sector-bonus" style={{color:'#e879f9'}}>◆ Relik {Math.ceil(hud.relicTimer??0)}d</div>}
           {hud.comboCount>=3 && <div className="sector-bonus">x{hud.comboCount} KOMBO</div>}
@@ -208,6 +209,7 @@ export function GameHud({
                 />
               ))}
 
+              {hud.ruinStatus && <><circle cx={radarHalf} cy={radarHalf} r="3" fill="#34d399"/><rect x={radarHalf+hud.ruinStatus.entry.x*radarScale-3} y={radarHalf+hud.ruinStatus.entry.z*radarScale-3} width="6" height="6" rx="1" fill="none" stroke="#34d399" strokeWidth="1.7"/></>}
               {hud.worldEvent && <circle cx={radarHalf+hud.worldEvent.x*radarScale} cy={radarHalf+hud.worldEvent.z*radarScale} r="4.5" fill="none" stroke={hud.worldEvent.color} strokeWidth="1.8"/>}
               {hud.minimapPickups.map((p, idx) => (
                 <circle

@@ -1,0 +1,66 @@
+/* Right-thumb action rail: adjacent to the firing stick, not the center of the battlefield. */
+.sector-mobile-controls .sector-fire-cluster {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  pointer-events: none;
+  touch-action: none;
+}
+.sector-fire-cluster .sector-mobile-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  pointer-events: auto;
+}
+.sector-fire-cluster .sector-mobile-actions button {
+  box-sizing: border-box;
+  width: clamp(40px, 10vh, 46px);
+  height: clamp(40px, 10vh, 46px);
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  cursor: pointer;
+  background: radial-gradient(circle at 35% 23%, #26394fdb, #0b1522ed 73%);
+  box-shadow: inset 0 0 10px #9edbff11, 0 2px 8px #0008;
+  transition: transform .1s, box-shadow .16s, opacity .2s;
+  touch-action: manipulation;
+}
+.sector-fire-cluster .sector-mobile-actions .sector-action-reload { color: #fcd68c; border-color: #fbbf247d; }
+.sector-fire-cluster .sector-mobile-actions .sector-action-dash { color: #a5e9ff; border-color: #38bdf877; }
+.sector-fire-cluster .sector-mobile-actions button:not(:disabled):active {
+  transform: scale(.9);
+  box-shadow: inset 0 0 10px currentColor, 0 0 13px #a5e9ff44;
+}
+.sector-fire-cluster .sector-mobile-actions button:disabled { opacity: .58; cursor: default; }
+.sector-fire-cluster .sector-mobile-actions button:focus-visible {
+  outline: 2px solid #e2f4ff;
+  outline-offset: 2px;
+}
+.sector-fire-cluster .sector-mobile-actions button small {
+  min-width: 14px;
+  padding: 1px 3px;
+  border-radius: 7px;
+  background: #06111ee8;
+  border: 1px solid #a5e9ff40;
+  right: -3px;
+  bottom: -1px;
+  line-height: 1;
+  font-size: 9px;
+  color: #f1f5f9;
+}
+.sector-action-reload-orbit {
+  transform-origin: 12px 12px;
+  animation: sector-action-reload-rotation .9s linear infinite;
+}
+@keyframes sector-action-reload-rotation { to { transform: rotate(-360deg); } }
+@media (max-height: 340px) {
+  .sector-mobile-controls .sector-fire-cluster { gap: 5px; }
+  .sector-fire-cluster .sector-mobile-actions { gap: 4px; }
+  .sector-fire-cluster .sector-mobile-actions button { width: 40px; height: 40px; }
+  .sector-fire-cluster .sector-mobile-actions button > svg { width: 21px; height: 21px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sector-action-reload-orbit { animation: none; }
+}

@@ -1,4 +1,4 @@
-# Sector Zero – Alien Shooter 3D: Survivor AI – Living Invasion (test 0.5.0)
+# Sector Zero – Alien Shooter 3D: Survivor AI – Urban Ruins (test 0.6.0)
 Original user project: [Alien-Shooter-3D](https://github.com/hediherdiawan88-art/Alien-Shooter-3D). The Survivor AI branch preserves the existing campaign, boss, armory, Free Roam and local saves.
 
 - One **AI** toggle. Automatic game-only alien combat, exploration, evade, supply search, two finite emergency medkits per mission and ordinary shield recovery. Joystick movement (even when held at center) or keyboard overrides autonomous movement; manual aim overrides auto fire. No mission/final boss is selected as an AI destination. Campaign completion is explicitly confirmed if AI is active.
@@ -41,3 +41,10 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - Relics are violet glowing collectibles from elites and encounters. They grant full shield, credits, and a 24-second overdrive with a violet aura; effects are temporary and do not overwrite permanent upgrades. AI can pick up a nearby relic when no threat is selected.
 - Boss phases have distinct aura colors and a visible 1.65-second warning ring before the special area effect; the effect uses the displayed location. Manual control and existing boss completion behavior stay unchanged.
 - Existing models, sounds, offline saves, and controls are preserved.
+
+### Urban Ruins (0.6.0)
+- Walk directly into the freely explorable roofless ruined station near the city zone in Free Roam (green outlined square on radar). Three connected rooms, high masonry, real photo-textured CC0 Poly Haven brick/normal/trim from the previously bundled factory-wall.glb, industrial lighting and rubble; camera-facing walls become translucent to retain visibility. No map teleport or save reset.
+- Eight existing animated alien characters appear once on first entry, supplies are destructible; clear the resident encounter for a relic. Green animated floor chevrons lead through the actual door openings back to the entrance, then across the existing radial roads to the landing pad.
+- Temporary visual-only charcoal surface marks, dust and smoke fade; crates are breakable and use existing loot. Limited to a fixed reusable effect pool; no permanent changes to environment assets. 
+- Redesigned compact circular reload/dash icons alongside fire stick. Existing 0.5.0 baseline commit d2b9b2364bc4904b3b58106a5f38da9e62a04e37 remains in history.
+- Reused photo textures are exact embedded bytes from Poly Haven Modular Factory Facade by James Ray Cock, CC0 (see ENVIRONMENT-ASSETS.md).
