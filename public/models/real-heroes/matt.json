@@ -1,0 +1,30 @@
+{
+  "$schema": "https://ara3dgen.com/schemas/character.v1.json",
+  "kind": "ara-character",
+  "version": 1,
+  "preset": "The Soldier",
+  "params": {
+    "name": "Matt",
+    "gender": 1,
+    "age": 0.54,
+    "muscle": 0.76,
+    "weight": 0.48,
+    "height": 0.6,
+    "hair": "short02",
+    "hairTint": "#342d29",
+    "accessories": [
+      "tactical_vest",
+      "belt"
+    ],
+    "garmentStyles": {
+      "fatigue_shirt": {
+        "pattern": "solid",
+        "color": "#555451"
+      },
+      "fatigue_pants": {
+        "pattern": "solid",
+        "color": "#343b43"
+      }
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://ara3dgen.com/schemas/character.v1.json",
+  "kind": "ara-character",
+  "version": 1,
+  "preset": "The Cyberpunk Hacker",
+  "params": {
+    "name": "Lis",
+    "gender": 0,
+    "age": 0.47,
+    "muscle": 0.58,
+    "weight": 0.47,
+    "height": 0.51,
+    "asian": 0.65,
+    "caucasian": 0.3,
+    "african": 0.05,
+    "hairTint": "#292521",
+    "eyes": "darkbrown",
+    "accessories": [
+      "utility_belt"
+    ],
+    "garmentStyles": {
+      "techwear_jacket": {
+        "pattern": "solid",
+        "color": "#263b45"
+      },
+      "techwear_pants": {
+        "pattern": "solid",
+        "color": "#283038"
+      }
+    }
+  }
+}

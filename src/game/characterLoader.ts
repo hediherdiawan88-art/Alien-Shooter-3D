@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { OperativeDef, OperativeId } from './types';
 import { createCharacterPropPose } from './characterPose';
@@ -19,12 +20,12 @@ export interface LoadedCharacterRig {
   dispose: () => void;
 }
 
-const loader = new GLTFLoader();
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const gltfCache = new Map<string, Promise<GLTF>>();
 
 function getModelUrlForOperative(id: OperativeId): { url: string; flipY180: boolean; targetHeight: number } {
   if(id.startsWith('survivor-')){
-    return {url: ((id==='survivor-lis'||id==='survivor-matt')?'/models/aftermath-heroes/':'/models/deep-actors/')+id+'.glb',flipY180:false,targetHeight:id==='survivor-lis'?2.15:id==='survivor-matt'?2.2:id==='survivor-sam'?2.18:2.25};
+    return {url: ((id==='survivor-lis'||id==='survivor-matt')?'/models/real-heroes/':'/models/deep-actors/')+id+'.glb',flipY180:false,targetHeight:id==='survivor-lis'?2.15:id==='survivor-matt'?2.2:id==='survivor-sam'?2.18:2.25};
   }
   if (id === 'specter') {
     return {
@@ -85,9 +86,9 @@ export async function createRealisticCharacterRig(
   try {
     gltf = await loadGltfOnce(url);
   } catch {
-    if(url.includes('/aftermath-heroes/')){
-      try{gltf=await loadGltfOnce('/models/deep-actors/'+op.id+'.glb');}
-      catch{return null;}
+    if(url.includes('/real-heroes/')){
+      try{gltf=await loadGltfOnce('/models/aftermath-heroes/'+op.id+'.glb');}
+      catch{try{gltf=await loadGltfOnce('/models/deep-actors/'+op.id+'.glb');}catch{return null;}}
     }else return null;
   }
 

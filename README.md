@@ -79,3 +79,8 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - Free Roam home base has three saved upgrade tiers, two harmless animated survivors, a dog companion with visual supply hints, and slow recovery when the hero rests near home while safe.
 - Vehicles visibly scorch, roadside monitors darken/crack, and metal wire fence panels collapse. Fences and monitors stop blocking passage on destruction; wrecked cars remain scenery. Temporary impact dust, existing cinematic effects, weather, B1/B2 and the Corridor Sense navigation remain intact.
 - Android version code 10, same offline package ID and signing key; install over prior versions.
+
+### Real Heroes (0.9.1)
+- Lis and Matt now use custom, more natural adult human models generated with Ara 3D Gen 0.34.0 from CC0 MakeHuman data, with credited CC BY Ara wardrobe. Three actual CC0 Quaternius Universal Animation Library clips are retargeted to each new rig, plus Ara's stationary cosmetic pose. Meshopt-compressed local GLBs and textures, no new network access; [asset credits](public/models/real-heroes/CREDITS.md).
+- Existing hero IDs, unlocks, XP, skills and combat behavior are unchanged. Ordinary locomotion remains upright, menu remains unarmed; previous artist avatars stay as fallback.
+- Android version code 11; same package/signing key.
