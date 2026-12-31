@@ -183,6 +183,13 @@ export interface WorldRoadSummary {
 }
 
 export interface HudSnapshot {
+  aiEnabled: boolean;
+  aiStatus: string;
+  fieldAid: number;
+  eliteName: string|null;
+  eliteHp: number;
+  eliteMaxHp: number;
+  missionFinishPending: boolean;
   hp: number;
   maxHp: number;
   shield: number;

@@ -1,0 +1,19 @@
+# Sector Zero – Alien Shooter 3D: Survivor AI (test 0.1)
+Original user project: [Alien-Shooter-3D](https://github.com/hediherdiawan88-art/Alien-Shooter-3D). The Survivor AI branch preserves the existing campaign, boss, armory, Free Roam and local saves.
+
+- One **AI** toggle. Automatic game-only alien combat, exploration, evade, supply search, two finite emergency medkits per mission and ordinary shield recovery. Joystick movement (even when held at center) or keyboard overrides autonomous movement; manual aim overrides auto fire. No mission/final boss is selected as an AI destination. Campaign completion is explicitly confirmed if AI is active.
+- Dual touch sticks (left movement, right aim/fire), circular zoom/reload/dash controls, pinch zoom and normal desktop keyboard/mouse.
+- Three randomly timed optional elite encounters: Raja Venom, Ratu Vesper, Raja Obsidian; capped at one active. Elite loot includes healing and shield pickups. Six source-credited artist GLBs, skeletal animation, with original primitive visual only as temporary loading fallback. See LICENSES-ASSETS.md.
+- Android offline test wrapper: WebView, hardware accelerated, landscape, no INTERNET permission, no login, DOMStorage. WebGL2 required in the installed Android System WebView; hardware performance needs physical testing. Separate test package `id.my.hediherdiawan.sectorzero.survivor`. Signing key is not in the repository; test builds should reuse the same user-owned test key, not for production release.
+
+## Build
+```bash
+bun install --frozen-lockfile
+bun run lint
+node --import tsx --test tests/survivorAi.test.ts
+bun run build
+bun run dev
+```
+The locked Bun install is used because npm peer resolution may conflict with Vite's optional esbuild peer. Production build is `dist/`.
+
+For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Java JDK, then set ANDROID_JAR, ANDROID_BUILD_TOOLS, SECTOR_KEYSTORE (alias sectorzero). Run `bash android-offline/build.sh` after building dist. Password may be entered by apksigner or provided locally via SECTOR_KS_PASS. Never commit signing keys or passwords. Output in android-out (gitignored).

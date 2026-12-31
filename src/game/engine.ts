@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { decideCompanion, nextRoam, type CompanionDecision, type Point } from './survivorAi';
+import { preloadAlienAssets, makeArtistAlien, attachArtistAlien, alienAssetReady, type ArtistAlien } from './alienAssets';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -113,6 +115,8 @@ interface EnemyEntity {
   hpBarBg?: THREE.Mesh;
   hpBarFill?: THREE.Mesh;
   phase: number;
+  elite?: string;
+  artist?: ArtistAlien;
 }
 
 interface BulletEntity {
@@ -356,6 +360,21 @@ export class SectorZeroEngine {
 
   // Input state
   private keys = new Set<string>();
+  private aiEnabled = false;
+  private aiDecision: CompanionDecision = {x:0,z:0,aim:null,fire:false,status:'AI OFF'};
+  private aiTick = 0;
+  private roam: Point = {x:10,z:10};
+  private roamTimer = 0;
+  private moveTouch = {held:false,x:0,z:0};
+  private aimTouch = {held:false,x:0,z:0};
+  private fieldAid = 2;
+  private fieldAidCooldown = 0;
+  private fieldAidStatus = 0;
+  private eliteTimer = 22;
+  private missionFinishPending = false;
+  private zoomFactor = 1;
+  private pinchDistance = 0;
+  private canvasTouches = new Map<number, {x:number,y:number}>();
   private mouseDown = false;
   private pointerX = 0;
   private pointerY = 0;
@@ -480,6 +499,7 @@ export class SectorZeroEngine {
 
     // Build initial hangar showcase scene & preload realistic GLB characters
     void preloadCharacterAssets();
+    void preloadAlienAssets();
     this.buildShowcaseScene();
 
     if (!isSoftwareWebGL) {
@@ -494,6 +514,12 @@ export class SectorZeroEngine {
     window.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
     window.addEventListener('wheel', this.handleWheel, { passive: true });
+    window.addEventListener('blur', this.clearInput);
+    this.renderer.domElement.style.touchAction = 'none';
+    this.renderer.domElement.addEventListener('pointerdown', this.handlePinchDown);
+    this.renderer.domElement.addEventListener('pointermove', this.handlePinchMove);
+    this.renderer.domElement.addEventListener('pointerup', this.handlePinchEnd);
+    this.renderer.domElement.addEventListener('pointercancel', this.handlePinchEnd);
     window.addEventListener('contextmenu', this.handleContextMenu);
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost);
 
@@ -517,6 +543,96 @@ export class SectorZeroEngine {
     }
   }
 
+  public toggleAI() {
+    this.aiEnabled = !this.aiEnabled;
+    this.aiTick = 0;
+    this.aiDecision={x:0,z:0,aim:null,fire:false,status:this.aiEnabled?'EXPLORE':'AI OFF'};
+    this.audio.playUiClick();
+    this.emitHud();
+  }
+  public setMovementStick(x:number,z:number,held:boolean) {
+    const changed=this.moveTouch.held!==held;
+    this.moveTouch={held,x:held?x:0,z:held?z:0}; this.aiTick=0;
+    if(changed && this.mode==='playing'){
+      if(!held&&this.aiEnabled)this.aiDecision={x:0,z:0,aim:null,fire:false,status:'EXPLORE'};
+      this.emitHud();
+    }
+  }
+  public setAimStick(x:number,z:number,held:boolean) {
+    this.aimTouch={held,x:held?x:0,z:held?z:0};
+  }
+  public triggerReload(){if(this.mode==='playing')this.startReload();}
+  public triggerDash(){
+    if(this.mode!=='playing'||this.dashCooldown>0)return;
+    let x=this.moveTouch.x,z=this.moveTouch.z;
+    if(!this.moveTouch.held){
+      x=(this.keys.has('KeyD')||this.keys.has('ArrowRight')?1:0)-(this.keys.has('KeyA')||this.keys.has('ArrowLeft')?1:0);
+      z=(this.keys.has('KeyS')||this.keys.has('ArrowDown')?1:0)-(this.keys.has('KeyW')||this.keys.has('ArrowUp')?1:0);
+    }
+    const len=Math.hypot(x,z);
+    if(len>.1){x/=len;z/=len;}else{x=Math.sin(this.playerYaw);z=Math.cos(this.playerYaw);}
+    this.dashDirX=x;this.dashDirZ=z;this.dashTimer=.18;this.dashCooldown=computePlayerStats(this.save).dashCooldown;
+    this.audio.playDash();
+  }
+  public adjustZoom(delta:number){
+    this.zoomFactor=THREE.MathUtils.clamp(this.zoomFactor+delta,.68,1.45);
+  }
+  public confirmMission() {
+    if(this.mode==='playing' && this.missionFinishPending) this.finishMission(true);
+  }
+  private clearInput = () => {
+    this.keys.clear();this.mouseDown=false;
+    this.moveTouch={held:false,x:0,z:0};this.aimTouch={held:false,x:0,z:0};
+    this.canvasTouches.clear();this.pinchDistance=0;
+  };
+  private handlePinchDown = (e:PointerEvent)=>{
+    if(e.pointerType!=='touch'||this.mode!=='playing')return;
+    this.canvasTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    this.renderer.domElement.setPointerCapture(e.pointerId);this.pinchDistance=0;
+  };
+  private handlePinchMove = (e:PointerEvent)=>{
+    if(!this.canvasTouches.has(e.pointerId))return;
+    this.canvasTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(this.canvasTouches.size!==2)return;
+    const [a,b]=[...this.canvasTouches.values()];
+    const d=Math.hypot(a.x-b.x,a.y-b.y);
+    if(this.pinchDistance>0&&d>8)this.adjustZoom((this.pinchDistance-d)*.004);
+    this.pinchDistance=d;
+  };
+  private handlePinchEnd = (e:PointerEvent)=>{this.canvasTouches.delete(e.pointerId);this.pinchDistance=0;};
+
+  private planAI(dt:number, manual:{held:boolean;x:number;z:number}) {
+    this.fieldAidCooldown=Math.max(0,this.fieldAidCooldown-dt);
+    this.fieldAidStatus=Math.max(0,this.fieldAidStatus-dt);
+    if(!this.aiEnabled) return {x:manual.x,z:manual.z,aim:null,fire:false,status:'AI OFF'} as CompanionDecision;
+    const pos={x:this.playerX,z:this.playerZ};
+    const forbidden=this.waypointBeacons.filter(w=>!w.completed).map(w=>({x:w.x,z:w.z,radius:5.2}))
+      .concat(this.nests.filter(n=>n.alive).map(n=>({x:n.x,z:n.z,radius:3.2})));
+    this.roamTimer-=dt;
+    if(this.roamTimer<=0||Math.hypot(this.roam.x-pos.x,this.roam.z-pos.z)<2.2) {
+      this.roam=nextRoam(pos,this.arenaRadius,Math.random,forbidden.concat(this.obstacles));
+      this.roamTimer=7;
+    }
+    this.aiTick-=dt;
+    if(this.aiTick<=0) {
+      this.aiDecision=decideCompanion({pos,hp:this.playerHp/this.playerMaxHp,shield:this.playerShield/Math.max(1,this.playerMaxShield),
+       range:computeWeaponStats(this.save,this.activeWeaponId).range,arenaRadius:this.arenaRadius,
+       threats:this.enemies,danger:this.bullets.filter(b=>b.fromEnemy),
+       supplies:this.pickups,crates:this.breakables.filter(b=>b.alive&&b.kind!=='bio_pod'),
+       obstacles:this.obstacles,forbidden,roam:this.roam,manual,enabled:true});
+      this.aiTick=.10;
+    }
+    // Two finite field dressings per mission, only when it is safe to recover.
+    if(this.fieldAid>0&&this.fieldAidCooldown<=0&&this.playerHp<this.playerMaxHp*.43&&
+       !this.enemies.some(e=>Math.hypot(e.x-pos.x,e.z-pos.z)<8)){
+      this.fieldAid--;this.fieldAidCooldown=15;this.fieldAidStatus=2;
+      this.playerHp=Math.min(this.playerMaxHp,this.playerHp+Math.round(this.playerMaxHp*.24));
+      this.showBanner('MEDKIT DARURAT · NYAWA PULIH',1.8);this.audio.playPickup();
+    }
+    if(manual.held) return {...this.aiDecision,x:manual.x,z:manual.z,status:'MANUAL · AI FIRE'};
+    return {...this.aiDecision,status:this.fieldAidStatus>0?'HEALING':this.aiDecision.status};
+  }
+
   public playUiSound() {
     this.audio.unlock();
     this.audio.playUiClick();
@@ -530,8 +646,7 @@ export class SectorZeroEngine {
 
   public returnToShowcase(align: 'right' | 'left' = 'right') {
     this.mode = 'showcase';
-    this.mouseDown = false;
-    this.keys.clear();
+    this.clearInput();
     this.showcaseOffsetTarget = align === 'right' ? -1.8 : 2.1;
     this.audio.setCombatIntensity(false);
     this.buildShowcaseScene();
@@ -540,8 +655,7 @@ export class SectorZeroEngine {
   public togglePause(): boolean {
     if (this.mode === 'playing') {
       this.mode = 'paused';
-      this.mouseDown = false;
-      this.keys.clear();
+      this.clearInput();
       return true;
     } else if (this.mode === 'paused') {
       this.mode = 'playing';
@@ -581,7 +695,10 @@ export class SectorZeroEngine {
     this.terrainHeightAmp = this.mission.terrainHeightAmp;
     this.terrainSeed = missionId.charCodeAt(1) * 7.3 + 3.1;
     this.missionFinalized = false;
-
+    this.missionFinishPending=false;this.clearInput();
+    this.aiTick=0;this.roamTimer=0;this.eliteTimer=18+Math.random()*16;
+    this.fieldAid=2;this.fieldAidCooldown=0;this.fieldAidStatus=0;
+    this.zoomFactor=1;
     this.clearDynamicScene();
     this.buildMissionWorld(this.mission);
 
@@ -698,6 +815,7 @@ export class SectorZeroEngine {
   }
 
   private clearDynamicScene() {
+    for(const e of this.enemies)e.artist?.dispose();
     const clearGroup = (grp: THREE.Group) => {
       while (grp.children.length > 0) {
         const obj = grp.children[0];
@@ -1285,7 +1403,7 @@ export class SectorZeroEngine {
 
       this.realisticChar = loaded;
       // Hide procedural body parts but keep weaponMount, muzzlePoint, flashlightMount & shieldShell active!
-      const keep = new Set<THREE.Object3D>([rig.weaponMount, rig.flashlightMount]);
+      const keep = new Set<THREE.Object3D>([rig.weaponMount, rig.flashlightMount, rig.shieldShell]);
       for (const child of rig.body.children) {
         if (!keep.has(child)) {
           child.visible = false;
@@ -1315,8 +1433,14 @@ export class SectorZeroEngine {
     this.audio.playUiClick();
   }
 
-  private spawnEnemy(kind: EnemyKind, x: number, z: number) {
-    const rig = buildEnemyModel(kind);
+  private spawnEnemy(kind: EnemyKind, x: number, z: number, elite?:string) {
+    const initialArtist=makeArtistAlien(kind,elite);
+    let rig:EnemyRig;
+    if(initialArtist){
+      const root=new THREE.Group(),body=new THREE.Group();
+      root.add(body);body.add(initialArtist.group);
+      rig={root,body,legs:[],coreMesh:null,flashMaterials:[],baseEmissive:[],hitScale:1};
+    }else rig=buildEnemyModel(kind);
     const y = this.groundHeightAt(x, z);
     rig.root.position.set(x, y, z);
     this.entityGroup.add(rig.root);
@@ -1371,6 +1495,10 @@ export class SectorZeroEngine {
       damage = Math.round(damage * (1 + (mNum - 1) * 0.12));
     }
 
+    if(elite){
+      radius*=1.45;hp=Math.round(hp*2.8);speed*=.84;damage=Math.round(damage*1.25);
+      scoreValue*=4;creditValue*=4;shadowSize*=1.45;
+    }
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(shadowSize, shadowSize),
       new THREE.MeshBasicMaterial({
@@ -1386,19 +1514,19 @@ export class SectorZeroEngine {
 
     let hpBarBg: THREE.Mesh | undefined;
     let hpBarFill: THREE.Mesh | undefined;
-    if (kind === 'brute' || kind === 'spitter' || kind === 'stalker') {
+    if (elite || kind === 'brute' || kind === 'spitter' || kind === 'stalker') {
       hpBarBg = new THREE.Mesh(
         new THREE.PlaneGeometry(1.4, 0.16),
         new THREE.MeshBasicMaterial({ color: '#111827', side: THREE.DoubleSide })
       );
-      hpBarBg.position.set(0, kind === 'brute' ? 3.2 : 2.55, 0);
+      hpBarBg.position.set(0, elite ? 4.6 : kind === 'brute' ? 3.2 : 2.55, 0);
       hpBarFill = new THREE.Mesh(
         new THREE.PlaneGeometry(1.32, 0.1),
         new THREE.MeshBasicMaterial({ color: '#ef4444', side: THREE.DoubleSide })
       );
       hpBarFill.position.set(0, 0, 0.01);
       hpBarBg.add(hpBarFill);
-      hpBarBg.visible = false;
+      hpBarBg.visible = !!elite;
       rig.root.add(hpBarBg);
     }
 
@@ -1424,10 +1552,34 @@ export class SectorZeroEngine {
       hpBarBg,
       hpBarFill,
       phase: 1,
+      elite,
+      artist:initialArtist??undefined,
     };
-
     this.enemies.push(ent);
+    const bind=()=> {
+      if(this.disposed||!this.enemies.includes(ent)||ent.artist)return;
+      const artist=makeArtistAlien(kind,elite);
+      if(artist){attachArtistAlien(rig,artist);ent.artist=artist;}
+    };
+    bind();if(!ent.artist)void preloadAlienAssets().then(bind);
     if (kind === 'boss') this.bossEntity = ent;
+  }
+
+  private spawnRandomElite(dt:number) {
+    if(this.mission.type==='boss'||this.missionFinishPending||this.enemies.some(e=>e.elite))return;
+    this.eliteTimer-=dt;
+    if(this.eliteTimer>0||this.enemies.length>=23)return;
+    const variants=[{name:'Raja Venom',asset:'elite' as const,kind:'brute' as const},{name:'Ratu Vesper',asset:'overlord' as const,kind:'spitter' as const},{name:'Raja Obsidian',asset:'brute' as const,kind:'brute' as const}].filter(v=>alienAssetReady(v.asset));
+    if(!variants.length){this.eliteTimer=2;return;}
+    const v=variants[Math.floor(Math.random()*variants.length)];
+    for(let n=0;n<24;n++){
+      const a=Math.random()*Math.PI*2,r=17+Math.random()*11;
+      const x=this.playerX+Math.cos(a)*r,z=this.playerZ+Math.sin(a)*r;
+      if(Math.hypot(x,z)>this.arenaRadius-4||this.obstacles.some(o=>Math.hypot(o.x-x,o.z-z)<o.radius+3))continue;
+      this.spawnEnemy(v.kind,x,z,v.name);this.eliteTimer=32+Math.random()*24;
+      this.showBanner('ELITE MUNCUL · '+v.name.toUpperCase(),3.5);this.audio.playBossRoar();return;
+    }
+    this.eliteTimer=4;
   }
 
   private spawnEdgeEnemy(kind: EnemyKind) {
@@ -1744,6 +1896,7 @@ export class SectorZeroEngine {
   }
 
   private killEnemy(enemy: EnemyEntity) {
+    enemy.artist?.dispose();
     this.entityGroup.remove(enemy.rig.root);
     this.entityGroup.remove(enemy.shadow);
     const idx = this.enemies.indexOf(enemy);
@@ -1769,6 +1922,13 @@ export class SectorZeroEngine {
       return;
     }
 
+    if(enemy.elite){
+      this.spawnPickup(enemy.x,enemy.z,'shield',48);
+      this.spawnPickup(enemy.x+1,enemy.z,'medkit',40);
+      this.spawnPickup(enemy.x-1,enemy.z,'credit',80);
+      this.showBanner(enemy.elite.toUpperCase()+' DIKALAHKAN · SUPLAI ELITE',3);
+      return;
+    }
     // Loot drops
     const roll = Math.random();
     if (roll < 0.16) {
@@ -2098,11 +2258,13 @@ export class SectorZeroEngine {
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveZ += 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
-    const moveLen = Math.hypot(moveX, moveZ);
-    if (moveLen > 0) {
-      moveX /= moveLen;
-      moveZ /= moveLen;
-    }
+    const keyboardLen=Math.hypot(moveX,moveZ);
+    if(keyboardLen>1){moveX/=keyboardLen;moveZ/=keyboardLen;}
+    const manual={held:this.moveTouch.held||keyboardLen>0,x:this.moveTouch.held?this.moveTouch.x:moveX,z:this.moveTouch.held?this.moveTouch.z:moveZ};
+    const decision=this.planAI(dt,manual);
+    moveX=decision.x;moveZ=decision.z;
+    const moveLen=Math.min(1,Math.hypot(moveX,moveZ));
+    if(moveLen>=1){const len=Math.hypot(moveX,moveZ);moveX/=len;moveZ/=len;}
 
     if (this.boostTimer > 0) this.boostTimer = Math.max(0, this.boostTimer - dt);
     const boostSpdMul = this.boostTimer > 0 ? 1.24 : 1.0;
@@ -2147,7 +2309,7 @@ export class SectorZeroEngine {
         (wb.pillar.material as THREE.MeshBasicMaterial).color.set('#f59e0b');
         (wb.pillar.material as THREE.MeshBasicMaterial).opacity = 0.28 + 0.1 * Math.sin(elapsedSec * 4.0);
         // Campaign checkpoint auto-completion when player walks into the glowing ring!
-        if (this.mission.type === 'campaign' && Math.hypot(this.playerX - wb.x, this.playerZ - wb.z) < 4.5) {
+        if (this.mission.type === 'campaign' && (!this.aiEnabled || manual.held) && Math.hypot(this.playerX - wb.x, this.playerZ - wb.z) < 4.5) {
           wb.completed = true;
           this.creditsEarned += 75;
           this.score += 350;
@@ -2186,7 +2348,15 @@ export class SectorZeroEngine {
     const py = this.groundHeightAt(this.playerX, this.playerZ);
 
     // Update aim point & smooth player facing
-    this.updateAimFromMouse();
+    const aimLen=Math.hypot(this.aimTouch.x,this.aimTouch.z);
+    if(this.aimTouch.held&&aimLen>.13){
+      this.aimWorldX=this.playerX+this.aimTouch.x*18;this.aimWorldZ=this.playerZ+this.aimTouch.z*18;
+    }else if(this.aiEnabled&&!this.mouseDown&&decision.aim){
+      this.aimWorldX=decision.aim.x;this.aimWorldZ=decision.aim.z;
+    }else if((this.moveTouch.held||this.aiEnabled)&&!this.mouseDown){
+      if(moveLen>.1){this.aimWorldX=this.playerX+moveX*12;this.aimWorldZ=this.playerZ+moveZ*12;}
+      else {this.aimWorldX=this.playerX+Math.sin(this.playerYaw)*6;this.aimWorldZ=this.playerZ+Math.cos(this.playerYaw)*6;}
+    }else this.updateAimFromMouse();
     const targetYaw = Math.atan2(this.aimWorldX - this.playerX, this.aimWorldZ - this.playerZ);
     this.playerYaw = targetYaw;
 
@@ -2197,7 +2367,7 @@ export class SectorZeroEngine {
       this.playerRig.gunMesh.position.z = -this.playerRig.recoilOffset;
 
       if (this.realisticChar) {
-        const speedRatio = this.dashTimer > 0 ? 1.6 : moveLen > 0 ? (this.boostTimer > 0 ? 1.25 : 0.95) : 0;
+        const speedRatio = this.dashTimer > 0 ? 1.6 : moveLen * (this.boostTimer > 0 ? 1.25 : 0.95);
         this.realisticChar.updateLocomotion(dt, speedRatio);
         this.playerRig.body.position.y = 0;
       } else {
@@ -2233,7 +2403,7 @@ export class SectorZeroEngine {
     }
 
     // Firing
-    if (this.mouseDown && this.fireTimer <= 0 && this.reloadTimer <= 0) {
+    if ((this.mouseDown || (this.aimTouch.held&&aimLen>.13) || (this.aiEnabled&&!this.aimTouch.held&&decision.fire)) && this.fireTimer <= 0 && this.reloadTimer <= 0) {
       this.fireActiveWeapon();
     }
 
@@ -2243,8 +2413,8 @@ export class SectorZeroEngine {
     const shakeX = (Math.random() - 0.5) * this.screenShake * 0.9;
     const shakeY = (Math.random() - 0.5) * this.screenShake * 0.6;
     const desiredCamX = this.playerX + leadX + shakeX;
-    const desiredCamY = py + 21.5 + shakeY;
-    const desiredCamZ = this.playerZ + 17.5 + leadZ;
+    const desiredCamY = py + 21.5*this.zoomFactor + shakeY;
+    const desiredCamZ = this.playerZ + 17.5*this.zoomFactor + leadZ;
 
     this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, desiredCamX, 6.5, dt);
     this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, desiredCamY, 6.5, dt);
@@ -2259,6 +2429,7 @@ export class SectorZeroEngine {
     );
     this.sunLight.target.position.set(this.playerX, py, this.playerZ);
 
+    this.spawnRandomElite(dt);
     // Wave / Free Roam spawner logic
     if (this.mission.type === 'freeroam') {
       this.freeRoamSpawnTimer -= dt;
@@ -2300,7 +2471,10 @@ export class SectorZeroEngine {
           this.showBanner(`GELOMBANG ${this.waveIndex + 1} / ${this.mission.waves.length}`);
         }
       } else if (!this.missionFinalized) {
-        this.finishMission(true);
+        if(this.aiEnabled||this.missionFinishPending){
+          if(!this.missionFinishPending)this.showBanner('AREA AMAN · SELESAIKAN MISI SECARA MANUAL',4);
+          this.missionFinishPending=true;
+        }else this.finishMission(true);
       }
     }
 
@@ -2432,7 +2606,8 @@ export class SectorZeroEngine {
       e.shadow.position.set(e.x, ey + 0.04, e.z);
 
       e.walkPhase += dt * (Math.hypot(e.vx, e.vz) * 1.65 + 1.5);
-      e.rig.legs.forEach((leg, li) => {
+      if(e.artist)e.artist.update(dt,Math.hypot(e.vx,e.vz),dist<e.radius+1.5,e.flashTimer>0);
+      else e.rig.legs.forEach((leg, li) => {
         leg.rotation.x = Math.sin(e.walkPhase + li * Math.PI * 0.65) * 0.48;
       });
       if (e.rig.coreMesh) {
@@ -2730,6 +2905,13 @@ export class SectorZeroEngine {
     const wpDist = activeWp ? Math.round(Math.hypot(activeWp.x - this.playerX, activeWp.z - this.playerZ)) : 0;
 
     this.callbacks.onHudUpdate({
+      aiEnabled:this.aiEnabled,
+      aiStatus:this.aiEnabled?(this.moveTouch.held?'MANUAL · AI FIRE':this.fieldAidStatus>0?'HEALING':this.aiDecision.status):'AI OFF',
+      fieldAid:this.fieldAid,
+      eliteName:this.enemies.find(e=>e.elite)?.elite??null,
+      eliteHp:this.enemies.find(e=>e.elite)?.hp??0,
+      eliteMaxHp:this.enemies.find(e=>e.elite)?.maxHp??1,
+      missionFinishPending:this.missionFinishPending,
       hp: Math.round(this.playerHp),
       maxHp: this.playerMaxHp,
       shield: Math.round(this.playerShield),
@@ -2892,7 +3074,7 @@ export class SectorZeroEngine {
   };
 
   private handleMouseDown = (e: MouseEvent) => {
-    if (this.mode !== 'playing') return;
+    if (this.mode !== 'playing' || (e as MouseEvent & {sourceCapabilities?:{firesTouchEvents:boolean}}).sourceCapabilities?.firesTouchEvents) return;
     const target = e.target as HTMLElement | null;
     if (target && target.closest('button')) return;
     this.audio.unlock();
@@ -2938,6 +3120,12 @@ export class SectorZeroEngine {
     window.removeEventListener('mousedown', this.handleMouseDown);
     window.removeEventListener('mouseup', this.handleMouseUp);
     window.removeEventListener('wheel', this.handleWheel);
+    window.removeEventListener('blur',this.clearInput);
+    this.renderer.domElement.removeEventListener('pointerdown',this.handlePinchDown);
+    this.renderer.domElement.removeEventListener('pointermove',this.handlePinchMove);
+    this.renderer.domElement.removeEventListener('pointerup',this.handlePinchEnd);
+    this.renderer.domElement.removeEventListener('pointercancel',this.handlePinchEnd);
+    for(const e of this.enemies)e.artist?.dispose();
     window.removeEventListener('contextmenu', this.handleContextMenu);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
 

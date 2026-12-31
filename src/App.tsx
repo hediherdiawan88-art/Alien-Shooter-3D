@@ -1,3 +1,4 @@
+import { MobileControls } from './components/MobileControls';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Compass,
@@ -451,6 +452,7 @@ export default function App() {
 
       {/* IN-GAME HUD */}
       {screen === 'playing' && hud && (
+        <>
         <GameHud
           hud={hud}
           loadout={save.loadout}
@@ -465,7 +467,14 @@ export default function App() {
           onSelectSlot={(idx) => engineRef.current?.selectWeaponBySlot(idx)}
           onThrowGrenade={() => engineRef.current?.triggerGrenade()}
           onExtractFreeRoam={() => engineRef.current?.extractFreeRoam()}
+          onToggleAI={() => engineRef.current?.toggleAI()}
+          onConfirmMission={() => engineRef.current?.confirmMission()}
         />
+        <MobileControls onMove={(x,z,held)=>engineRef.current?.setMovementStick(x,z,held)}
+          onAim={(x,z,held)=>engineRef.current?.setAimStick(x,z,held)}
+          onZoom={v=>engineRef.current?.adjustZoom(v)} onDash={()=>engineRef.current?.triggerDash()}
+          onReload={()=>engineRef.current?.triggerReload()}/>
+        </>
       )}
 
       {/* PAUSE OVERLAY */}

@@ -21,6 +21,8 @@ interface GameHudProps {
   onSelectSlot: (idx: number) => void;
   onThrowGrenade: () => void;
   onExtractFreeRoam: () => void;
+  onToggleAI: () => void;
+  onConfirmMission: () => void;
 }
 
 function formatTime(sec: number): string {
@@ -40,6 +42,8 @@ export function GameHud({
   onSelectSlot,
   onThrowGrenade,
   onExtractFreeRoam,
+  onToggleAI,
+  onConfirmMission,
 }: GameHudProps) {
   const activeWeapon = getWeapon(hud.weaponId);
   const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
@@ -51,7 +55,7 @@ export function GameHud({
   const radarScale = (radarHalf - 10) / Math.max(1, hud.arenaRadius);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-5">
+    <div className="sector-hud pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-5">
       {/* Damage red edge flash */}
       {hud.damageFlash > 0.02 && (
         <div
@@ -73,7 +77,7 @@ export function GameHud({
       )}
 
       {/* Top Row: Objective (Left), Boss/Banner (Center), Radar + Actions (Right) */}
-      <div className="flex items-start justify-between gap-4">
+      <div className="sector-hud-top flex items-start justify-between gap-4">
         {/* Top-Left: Mission Progress & Zone */}
         <div
           className="rounded-lg border border-white/10 px-3.5 py-2.5"
@@ -179,6 +183,11 @@ export function GameHud({
         {/* Top-Right: Tactical Radar + Quick Controls */}
         <div className="flex flex-col items-end gap-2">
           <div className="pointer-events-auto flex items-center gap-1.5">
+            <button type="button" aria-label="AI" aria-pressed={hud.aiEnabled}
+              onClick={onToggleAI} className={'sector-ai-button '+(hud.aiEnabled?'sector-ai-on':'')}
+              title="AI: berburu, menghindar, cari suplai. Joystick selalu prioritas.">AI</button>
+            {hud.missionFinishPending && <button type="button" onClick={onConfirmMission}
+              className="sector-ai-button sector-ai-on" aria-label="Selesaikan misi">SELESAI</button>}
             {hud.isFreeRoam && (
               <button
                 type="button"
@@ -211,8 +220,14 @@ export function GameHud({
             </button>
           </div>
 
+          {hud.aiEnabled && <div className="sector-ai-status" data-testid="ai-status">{hud.aiStatus} · MED {hud.fieldAid}</div>}
+          {hud.eliteName && <div className="sector-elite-status" data-testid="elite-status">
+            <strong>{hud.eliteName}</strong>
+            <span>{Math.max(0,Math.round(hud.eliteHp))}/{hud.eliteMaxHp}</span>
+            <div className="sector-elite-bar"><i style={{width:`${Math.max(0,Math.min(1,hud.eliteHp/Math.max(1,hud.eliteMaxHp)))*100}%`}}/></div>
+          </div>}
           <div
-            className="relative overflow-hidden rounded-full border border-white/15"
+            className="sector-radar relative overflow-hidden rounded-full border border-white/15"
             style={{
               width: radarSize,
               height: radarSize,
@@ -327,10 +342,10 @@ export function GameHud({
       </div>
 
       {/* Bottom Row: Vitals (Left), Weapon & Loadout (Right) */}
-      <div className="flex items-end justify-between gap-4">
+      <div className="sector-hud-bottom flex items-end justify-between gap-4">
         {/* Bottom-Left: Health, Shield, Tactical Tools */}
         <div
-          className="w-72 rounded-lg border border-white/10 p-3"
+          className="sector-vitals w-72 rounded-lg border border-white/10 p-3"
           style={{ backgroundColor: 'rgba(13, 16, 20, 0.85)' }}
         >
           <div className="flex items-baseline justify-between text-xs">
@@ -397,7 +412,7 @@ export function GameHud({
 
         {/* Bottom-Right: Weapon Readout & Loadout Slots */}
         <div
-          className="flex flex-col items-end gap-2 rounded-lg border border-white/10 p-3"
+          className="sector-weapon flex flex-col items-end gap-2 rounded-lg border border-white/10 p-3"
           style={{ backgroundColor: 'rgba(13, 16, 20, 0.85)' }}
         >
           <div className="flex items-baseline gap-4">
