@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { eventPosition, nextEventKind, eventStatus, EVENT_LABELS, EVENT_COLORS, bossPhaseColor, type EventKind } from './worldEvents';
 import { CinematicScatter } from './cinematicScatter';
 import { decideCompanion, nextRoam, type CompanionDecision, type Point } from './survivorAi';
 import { preloadAlienAssets, makeArtistAlien, attachArtistAlien, alienAssetReady, type ArtistAlien } from './alienAssets';
@@ -359,6 +360,12 @@ export class SectorZeroEngine {
   private currentZoneName = 'Lapangan Utama';
   private breakablesBroken = 0;
   private boostTimer = 0;
+  private relicTimer = 0;
+  private eventTimer = 18;
+  private previousEvent: EventKind|null = null;
+  private encounter: {kind:EventKind;x:number;z:number;age:number;marker:THREE.Group;payload:THREE.Group;actors:EnemyEntity[];npc?:LoadedCharacterRig}|null = null;
+  private bossWarning: {x:number;z:number;remaining:number;mesh:THREE.Mesh}|null = null;
+  private bossAura: THREE.Mesh|null = null;
 
   // Input state
   private keys = new Set<string>();
@@ -620,7 +627,7 @@ export class SectorZeroEngine {
     if(this.aiTick<=0) {
       this.aiDecision=decideCompanion({pos,hp:this.playerHp/this.playerMaxHp,shield:this.playerShield/Math.max(1,this.playerMaxShield),
        range:computeWeaponStats(this.save,this.activeWeaponId).range,arenaRadius:this.arenaRadius,
-       threats:this.enemies,danger:this.bullets.filter(b=>b.fromEnemy),
+       threats:this.enemies,danger:[...this.bullets.filter(b=>b.fromEnemy),...(this.bossWarning?[{x:this.bossWarning.x,z:this.bossWarning.z,radius:10.5}]:[])],
        supplies:this.pickups,crates:this.breakables.filter(b=>b.alive&&b.kind!=='bio_pod'),
        obstacles:this.obstacles,forbidden,roam:this.roam,manual,enabled:true,
        allowBoss:this.mission.type==='boss'&&!this.missionFinishPending});
@@ -754,6 +761,7 @@ export class SectorZeroEngine {
     this.betweenWaveTimer = 0;
     this.breakablesBroken = 0;
     this.boostTimer = 0;
+    this.relicTimer=0;this.eventTimer=18+Math.random()*10;this.previousEvent=null;
     this.currentWaypointIndex = 0;
     this.currentZoneName = this.mission.type === 'boss' ? 'Kawah Inti' : 'Lapangan Utama';
 
@@ -819,6 +827,7 @@ export class SectorZeroEngine {
   }
 
   private clearDynamicScene() {
+    this.clearEncounter();this.clearBossEffects();
     for(const e of this.enemies)e.artist?.dispose();
     const clearGroup = (grp: THREE.Group) => {
       while (grp.children.length > 0) {
@@ -1568,11 +1577,17 @@ export class SectorZeroEngine {
       if(artist){attachArtistAlien(rig,artist);ent.artist=artist;}
     };
     bind();if(!ent.artist)void preloadAlienAssets().then(bind);
-    if (kind === 'boss') this.bossEntity = ent;
+    if (kind === 'boss') {
+      this.bossEntity = ent;
+      this.bossAura=this.makeEncounterRing(2.8,bossPhaseColor(1),.72);
+      this.bossAura.rotation.x=-Math.PI/2;rig.root.add(this.bossAura);
+      this.bossAura.position.y=.18;
+    }
+    return ent;
   }
 
   private spawnRandomElite(dt:number) {
-    if(this.mission.type==='boss'||this.missionFinishPending||this.enemies.some(e=>e.elite))return;
+    if(this.mission.type==='boss'||this.missionFinishPending||this.enemies.some(e=>e.elite)||this.encounter?.kind==='elite')return;
     this.eliteTimer-=dt;
     if(this.eliteTimer>0||this.enemies.length>=23)return;
     const variants=[{name:'Raja Venom',asset:'elite' as const,kind:'brute' as const},{name:'Ratu Vesper',asset:'overlord' as const,kind:'spitter' as const},{name:'Raja Obsidian',asset:'brute' as const,kind:'brute' as const}].filter(v=>alienAssetReady(v.asset));
@@ -1586,6 +1601,91 @@ export class SectorZeroEngine {
       this.showBanner('ELITE MUNCUL · '+v.name.toUpperCase(),3.5);this.audio.playBossRoar();return;
     }
     this.eliteTimer=4;
+  }
+
+  private makeEncounterRing(radius:number,color:string,opacity:number){
+    const mesh=new THREE.Mesh(new THREE.RingGeometry(radius*.87,radius,52),new THREE.MeshBasicMaterial({color,transparent:true,opacity,side:THREE.DoubleSide,depthWrite:false}));
+    mesh.rotation.x=-Math.PI/2;
+    return mesh;
+  }
+
+  private releaseEventArt(root:THREE.Object3D){
+    root.removeFromParent();
+    root.traverse(obj=>{if(obj instanceof THREE.Mesh){obj.geometry.dispose();const mats=Array.isArray(obj.material)?obj.material:[obj.material];mats.forEach(m=>m.dispose());}});
+  }
+
+  private clearEncounter(){
+    const e=this.encounter;if(!e)return;
+    this.encounter=null;
+    if(e.npc){e.npc.modelGroup.removeFromParent();e.npc.dispose();}
+    this.releaseEventArt(e.marker);
+  }
+
+  private clearBossEffects(){
+    if(this.bossWarning){this.releaseEventArt(this.bossWarning.mesh);this.bossWarning=null;}
+    if(this.bossAura){this.releaseEventArt(this.bossAura);this.bossAura=null;}
+  }
+
+  private updateWorldEvents(dt:number){
+    if(this.mission.type!=='freeroam')return;
+    if(!this.encounter){
+      this.eventTimer-=dt;
+      if(this.eventTimer>0||this.enemies.length>18)return;
+      const spot=eventPosition({x:this.playerX,z:this.playerZ},this.arenaRadius,this.obstacles.concat(this.nests.filter(n=>n.alive).map(n=>({x:n.x,z:n.z,radius:4}))));
+      if(!spot){this.eventTimer=5;return;}
+      const kind=nextEventKind(this.previousEvent,this.enemies.some(e=>!!e.elite));
+      const color=EVENT_COLORS[kind],marker=new THREE.Group(),payload=new THREE.Group();
+      marker.position.set(spot.x,this.groundHeightAt(spot.x,spot.z)+.18,spot.z);
+      marker.add(this.makeEncounterRing(2.7,color,.88),payload);
+      const beam=new THREE.Mesh(new THREE.CylinderGeometry(.075,.42,5.8,12),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.32,depthWrite:false}));
+      beam.position.y=3;marker.add(beam);this.entityGroup.add(marker);
+      const e={kind,...spot,age:0,marker,payload,actors:[] as EnemyEntity[],npc:undefined as LoadedCharacterRig|undefined};
+      this.encounter=e;this.previousEvent=kind;
+      if(kind==='supply'){
+        const metal=new THREE.MeshStandardMaterial({color:'#29384e',metalness:.7,roughness:.28});
+        const glow=new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:2.2});
+        payload.add(new THREE.Mesh(new THREE.CylinderGeometry(.76,.76,1.25,8),metal));
+        const ring=new THREE.Mesh(new THREE.TorusGeometry(.78,.07,8,24),glow);ring.rotation.x=Math.PI/2;payload.add(ring);
+        payload.position.y=13;
+      } else if(kind==='rescue'){
+        void createRealisticCharacterRig(getOperative('specter')).then(rig=>{
+          if(!rig)return;
+          if(this.disposed||this.encounter!==e){rig.dispose();return;}
+          e.npc=rig;payload.add(rig.modelGroup);
+        }).catch(()=>{});
+      }
+      if(kind==='elite'){
+        const actor=this.spawnEnemy('brute',spot.x,spot.z,'Raja Obsidian');
+        actor.hp=Math.round(actor.hp*1.4);actor.maxHp=actor.hp;e.actors.push(actor);
+        this.audio.playBossRoar();
+      }else if(kind==='swarm'||kind==='rescue'){
+        const count=kind==='swarm'?5:3;
+        for(let i=0;i<count;i++){
+          const a=i/count*Math.PI*2;
+          const [x,z]=this.resolveObstacles(spot.x+Math.cos(a)*4,spot.z+Math.sin(a)*4,.92);
+          e.actors.push(this.spawnEnemy(i%3===0?'stalker':'crawler',x,z));
+        }
+      }
+      this.showBanner('EVENT · '+EVENT_LABELS[kind].toUpperCase(),3.5);return;
+    }
+    const e=this.encounter;e.age+=dt;
+    const near=Math.hypot(e.x-this.playerX,e.z-this.playerZ)<3;
+    const remaining=e.actors.filter(a=>this.enemies.includes(a)).length;
+    e.marker.children[0].scale.setScalar(1+.07*Math.sin(e.age*5));
+    if(e.kind==='supply'){e.payload.position.y=.65+Math.max(0,1-e.age/2.5)*12; e.payload.rotation.y+=dt;}
+    if(e.npc){e.npc.updateLocomotion(dt,0);e.payload.rotation.y=Math.atan2(this.playerX-e.x,this.playerZ-e.z);}
+    const result=eventStatus(e.kind,e.age,near,remaining);
+    if(result==='wait')return;
+    if(result==='complete'){
+      const x=e.kind==='supply'||e.kind==='rescue'?e.x:this.playerX;
+      const z=e.kind==='supply'||e.kind==='rescue'?e.z:this.playerZ;
+      this.spawnPickup(x,z,'relic',e.kind==='elite'?180:100);
+      this.spawnPickup(x+.8,z,'medkit',35);
+      this.showBanner('EVENT SELESAI · RELIK LANGKA',3.2);
+      this.spawnShockwave(x,this.groundHeightAt(x,z),z,5,'#d946ef',.75);
+      this.audio.playPickup();
+    }else this.showBanner('EVENT BERAKHIR · JELAJAHI ZONA LAIN',2);
+    this.clearEncounter();this.eventTimer=30+Math.random()*22;
   }
 
   private spawnEdgeEnemy(kind: EnemyKind) {
@@ -1924,6 +2024,7 @@ export class SectorZeroEngine {
 
     if (enemy.kind === 'boss') {
       this.bossEntity = null;
+      this.clearBossEffects();
       this.triggerExplosion(enemy.x, enemy.z, 12, 0, '#ff1f5a');
       if(this.aiEnabled||this.missionFinishPending){
         this.waveSpawnQueue=[];
@@ -1938,6 +2039,7 @@ export class SectorZeroEngine {
       this.spawnPickup(enemy.x,enemy.z,'shield',48);
       this.spawnPickup(enemy.x+1,enemy.z,'medkit',40);
       this.spawnPickup(enemy.x-1,enemy.z,'credit',80);
+      if(!this.encounter?.actors.includes(enemy))this.spawnPickup(enemy.x,enemy.z+1,'relic',95);
       this.showBanner(enemy.elite.toUpperCase()+' DIKALAHKAN · SUPLAI ELITE',3);
       return;
     }
@@ -2033,6 +2135,11 @@ export class SectorZeroEngine {
       });
       const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), mat);
       group.add(gem);
+    } else if (type === 'relic') {
+      const mat=new THREE.MeshStandardMaterial({color:'#c084fc',emissive:'#a855f7',emissiveIntensity:2.8,metalness:.3,roughness:.2});
+      group.add(new THREE.Mesh(new THREE.IcosahedronGeometry(.46,0),mat));
+      const halo=new THREE.Mesh(new THREE.TorusGeometry(.64,.045,8,28),new THREE.MeshBasicMaterial({color:'#f0abfc'}));
+      halo.rotation.x=Math.PI/2;group.add(halo);
     } else if (type === 'shield') {
       const mat = new THREE.MeshStandardMaterial({
         color: '#06b6d4',
@@ -2064,7 +2171,7 @@ export class SectorZeroEngine {
     }
     group.position.set(x, this.groundHeightAt(x, z) + 0.65, z);
     this.entityGroup.add(group);
-    this.pickups.push({ type, x, z, value, life: 28, mesh: group });
+    this.pickups.push({ type, x, z, value, life: type==='relic'?45:28, mesh: group });
   }
 
   private spawnParticles(x: number, y: number, z: number, color: string, count: number, speed: number, life: number) {
@@ -2278,6 +2385,7 @@ export class SectorZeroEngine {
     const moveLen=Math.min(1,Math.hypot(moveX,moveZ));
     if(moveLen>=1){const len=Math.hypot(moveX,moveZ);moveX/=len;moveZ/=len;}
 
+    this.relicTimer=Math.max(0,this.relicTimer-dt);
     if (this.boostTimer > 0) this.boostTimer = Math.max(0, this.boostTimer - dt);
     const boostSpdMul = this.boostTimer > 0 ? 1.24 : 1.0;
 
@@ -2390,7 +2498,8 @@ export class SectorZeroEngine {
       }
 
       const sMat = this.playerRig.shieldShell.material as THREE.MeshBasicMaterial;
-      sMat.opacity = this.shieldFlash * 0.42;
+      sMat.color.set(this.relicTimer>0?'#d946ef':'#38bdf8');
+      sMat.opacity = Math.max(this.shieldFlash * 0.42,this.relicTimer>0?.10+.035*Math.sin(elapsedSec*4):0);
 
       // Update shoulder flashlight spotlight position & target
       this.playerRig.flashlightMount.getWorldPosition(_v2);
@@ -2441,6 +2550,7 @@ export class SectorZeroEngine {
     );
     this.sunLight.target.position.set(this.playerX, py, this.playerZ);
 
+    this.updateWorldEvents(dt);
     this.spawnRandomElite(dt);
     // Wave / Free Roam spawner logic
     if (this.mission.type === 'freeroam') {
@@ -2492,6 +2602,15 @@ export class SectorZeroEngine {
 
     // Update enemies
     this.updateEnemies(dt, elapsedSec);
+    if(this.bossWarning){
+      const w=this.bossWarning;w.remaining-=dt;
+      (w.mesh.material as THREE.MeshBasicMaterial).opacity=.35+.45*Math.abs(Math.sin(w.remaining*12));
+      if(w.remaining<=0){
+        this.releaseEventArt(w.mesh);this.bossWarning=null;
+        this.spawnShockwave(w.x,this.groundHeightAt(w.x,w.z),w.z,9.5,'#ff1f5a',.65);
+        if(Math.hypot(this.playerX-w.x,this.playerZ-w.z)<9.5)this.damagePlayer(32);
+      }
+    }
 
     // Update bullets
     this.updateBullets(dt);
@@ -2539,6 +2658,7 @@ export class SectorZeroEngine {
           e.phase = newPhase;
           this.audio.playBossRoar();
           this.showBanner(`MATRIARCH LEVIATHAN · FASE ${newPhase}`, 2.5);
+          if(this.bossAura)(this.bossAura.material as THREE.MeshBasicMaterial).color.set(bossPhaseColor(newPhase));
           this.spawnShockwave(e.x, this.groundHeightAt(e.x, e.z), e.z, 11, '#ff1f5a', 0.55);
           for (let s = 0; s < (newPhase === 3 ? 6 : 4); s++) {
             const sa = (s / 6) * Math.PI * 2;
@@ -2572,8 +2692,20 @@ export class SectorZeroEngine {
         // Phase 2/3 shockwave slam & reinforcements
         if (e.specialCooldown <= 0) {
           e.specialCooldown = e.phase === 3 ? 6.5 : 8.5;
-          this.spawnShockwave(e.x, this.groundHeightAt(e.x, e.z), e.z, 9.5, '#ff1f5a', 0.5);
-          if (dist < 9.5) this.damagePlayer(32);
+          if(!this.bossWarning){
+            const mesh=this.makeEncounterRing(9.5,bossPhaseColor(e.phase),.85);
+            const baseY=this.groundHeightAt(e.x,e.z)+.22;
+            mesh.position.set(e.x,baseY,e.z);
+            const pos=mesh.geometry.attributes.position;
+            for(let k=0;k<pos.count;k++){
+              const x=e.x+pos.getX(k),z=e.z-pos.getY(k);
+              pos.setZ(k,this.groundHeightAt(x,z)+.22-baseY);
+            }
+            pos.needsUpdate=true;mesh.geometry.computeBoundingSphere();
+            this.fxGroup.add(mesh);
+            this.bossWarning={x:e.x,z:e.z,remaining:1.65,mesh};
+            this.showBanner('AWAS · KELUAR DARI LINGKARAN',1.65);
+          }
           if (this.enemies.length < 10) {
             this.spawnEdgeEnemy('crawler');
             this.spawnEdgeEnemy('stalker');
@@ -2615,6 +2747,7 @@ export class SectorZeroEngine {
       // Update visuals
       const ey = this.groundHeightAt(e.x, e.z);
       e.rig.root.position.set(e.x, ey, e.z);
+      if(e.kind==='boss'&&this.bossAura)this.bossAura.scale.setScalar(1+.12*Math.sin(elapsedSec*(3+e.phase)));
       e.rig.root.rotation.y = Math.atan2(dirX, dirZ);
       e.shadow.position.set(e.x, ey + 0.04, e.z);
 
@@ -2852,6 +2985,11 @@ export class SectorZeroEngine {
         } else if (p.type === 'credit') {
           this.creditsEarned += p.value;
           this.score += p.value * 2;
+        } else if (p.type === 'relic') {
+          this.relicTimer=24;this.boostTimer=Math.max(this.boostTimer,24);
+          this.playerShield=this.playerMaxShield;this.shieldFlash=.9;
+          this.creditsEarned+=p.value;this.score+=p.value*2;
+          this.showBanner('RELIK LANGKA · PERISAI PENUH + OVERDRIVE 24d',3);
         } else if (p.type === 'shield') {
           this.playerShield = Math.min(this.playerMaxShield, this.playerShield + p.value);
           this.shieldFlash = 0.85;
@@ -2967,6 +3105,8 @@ export class SectorZeroEngine {
       routeTotal: this.waypointBeacons.length,
       breakablesBroken: this.breakablesBroken,
       boostTimer: this.boostTimer,
+      relicTimer:this.relicTimer,
+      worldEvent:this.encounter?{label:EVENT_LABELS[this.encounter.kind],color:EVENT_COLORS[this.encounter.kind],x:this.encounter.x,z:this.encounter.z,distance:Math.round(Math.hypot(this.encounter.x-this.playerX,this.encounter.z-this.playerZ)),seconds:Math.max(0,Math.ceil(65-this.encounter.age)),remaining:this.encounter.actors.filter(a=>this.enemies.includes(a)).length}:null,
       minimapPlayer: { x: this.playerX, z: this.playerZ, yaw: this.playerYaw },
       minimapEnemies: this.enemies.slice(0, 40).map((e) => ({ x: e.x, z: e.z, kind: e.kind })),
       minimapNests: this.nests.map((n) => ({ x: n.x, z: n.z, alive: n.alive })),
@@ -3150,6 +3290,7 @@ export class SectorZeroEngine {
       this.realisticChar = null;
     }
 
+    this.clearEncounter();this.clearBossEffects();
     this.cinematicScatter.dispose();
     this.audio.dispose();
     this.renderer.dispose();

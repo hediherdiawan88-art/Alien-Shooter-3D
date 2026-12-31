@@ -1,4 +1,4 @@
-# Sector Zero – Alien Shooter 3D: Survivor AI – Boss Fury (test 0.4.0)
+# Sector Zero – Alien Shooter 3D: Survivor AI – Living Invasion (test 0.5.0)
 Original user project: [Alien-Shooter-3D](https://github.com/hediherdiawan88-art/Alien-Shooter-3D). The Survivor AI branch preserves the existing campaign, boss, armory, Free Roam and local saves.
 
 - One **AI** toggle. Automatic game-only alien combat, exploration, evade, supply search, two finite emergency medkits per mission and ordinary shield recovery. Joystick movement (even when held at center) or keyboard overrides autonomous movement; manual aim overrides auto fire. No mission/final boss is selected as an AI destination. Campaign completion is explicitly confirmed if AI is active.
@@ -35,3 +35,9 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - Decorative amber glowing casings and cyan plasma motes use a bounded instanced-mesh pool and fade out naturally. They are cosmetic game VFX only; existing gameplay, sound and lighting preserved.
 - Authored fictional sci-fi equipment meshes with offline asset provenance in [equipment asset credits](WEAPON-ART-ASSETS.md).
 - Same offline package ID and test signing key, version code 4; update without uninstalling.
+
+### Living Invasion (0.5.0)
+- Optional Free Roam encounters: supply capsule descent, survivor signal (using the existing animated Specter asset), alien swarm, rare Obsidian elite. A colored beacon and radar marker show the encounter and distance; only one event at once, 65-second window, enemy cap and random cooldown. No forced story progress.
+- Relics are violet glowing collectibles from elites and encounters. They grant full shield, credits, and a 24-second overdrive with a violet aura; effects are temporary and do not overwrite permanent upgrades. AI can pick up a nearby relic when no threat is selected.
+- Boss phases have distinct aura colors and a visible 1.65-second warning ring before the special area effect; the effect uses the displayed location. Manual control and existing boss completion behavior stay unchanged.
+- Existing models, sounds, offline saves, and controls are preserved.

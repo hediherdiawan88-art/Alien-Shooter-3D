@@ -51,3 +51,9 @@ test('boss arena prioritizes nearby alien and evades close boss while preserving
  i.pos={x:0,z:-20};i.threats=[boss];i.range=12;d=decideCompanion(i);
  assert.equal(d.status,'AUTO BOSS');assert.equal(d.fire,false);
 });
+
+test('boss warning area leads AI out while manual input stays authoritative',()=>{
+ const i=defaults();i.danger=[{x:-8,z:0,radius:10.5}];
+ assert.equal(decideCompanion(i).status,'EVADE');assert.ok(decideCompanion(i).x>0);
+ i.manual={held:true,x:-.5,z:0};assert.equal(decideCompanion(i).x,-.5);
+});

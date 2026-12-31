@@ -5,7 +5,7 @@ export interface Supply extends Point { type: string; life: number }
 export interface Circle extends Point { radius: number }
 export interface CompanionInput {
   pos: Point; hp: number; shield: number; range: number; arenaRadius: number;
-  threats: Threat[]; danger: Point[]; supplies: Supply[]; crates: Point[];
+  threats: Threat[]; danger: (Point & {radius?:number})[]; supplies: Supply[]; crates: Point[];
   obstacles: Circle[]; forbidden: Circle[]; roam: Point;
   manual: { held: boolean; x: number; z: number };
   enabled: boolean;
@@ -62,7 +62,7 @@ export function decideCompanion(i:CompanionInput): CompanionDecision {
  if(i.manual.held) return {...direct,aim,fire,status:'MANUAL · AI FIRE'};
  const nearest=closest(i.pos,i.threats,t=>t.hp>0);
  const nearestAllowed=closest(i.pos,i.threats,allowed);
- const danger=closest(i.pos,i.danger,p=>distance(i.pos,p)<3.5);
+ const danger=closest(i.pos,i.danger,p=>distance(i.pos,p)<(p.radius??3.5));
  const retreat=nearest&&distance(i.pos,nearest)<(nearest.kind==='boss'&&i.allowBoss ? Math.min(i.range*(i.hp<.45?.45:.28),i.hp<.45?9:6.8) : (i.hp<.45?9:4.4));
  let want:Point={x:0,z:0}; let status='EXPLORE';
  if(danger||retreat) {
@@ -73,7 +73,9 @@ export function decideCompanion(i:CompanionInput): CompanionDecision {
    const supply=closest(i.pos,i.supplies,p=>p.life>1&&distance(i.pos,p)<48&&(
       (p.type==='medkit'&&i.hp<.83)||(p.type==='shield'&&i.shield<.82)
    ));
+   const relic=closest(i.pos,i.supplies,p=>p.type==='relic'&&p.life>1&&distance(i.pos,p)<17);
    if(supply){want=towards(i.pos,supply);status=supply.type==='medkit'?'CARI MEDKIT':'CARI ARMOR';}
+   else if(relic&&!nearestAllowed){want=towards(i.pos,relic);status='CARI RELIK';}
    else if(target) {
      const d=distance(i.pos,target);
      if(target.kind==='boss'){

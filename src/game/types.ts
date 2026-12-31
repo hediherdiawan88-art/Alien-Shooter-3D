@@ -163,7 +163,7 @@ export interface ComputedWeaponStats {
 
 export type ZoneId = 'field' | 'warehouse' | 'forest' | 'city' | 'vehicles';
 export type BreakableKind = 'wood_crate' | 'supply_crate' | 'bio_pod' | 'scrap_box';
-export type PickupType = 'medkit' | 'credit' | 'ammo' | 'shield' | 'boost';
+export type PickupType = 'medkit' | 'credit' | 'ammo' | 'shield' | 'boost' | 'relic';
 
 export interface WorldZoneSummary {
   id: ZoneId;
@@ -229,6 +229,8 @@ export interface HudSnapshot {
   routeTotal: number;
   breakablesBroken: number;
   boostTimer: number;
+  relicTimer?: number;
+  worldEvent?: {label:string;color:string;x:number;z:number;distance:number;seconds:number;remaining:number}|null;
   minimapPlayer: { x: number; z: number; yaw: number };
   minimapEnemies: Array<{ x: number; z: number; kind: EnemyKind }>;
   minimapNests: Array<{ x: number; z: number; alive: boolean }>;

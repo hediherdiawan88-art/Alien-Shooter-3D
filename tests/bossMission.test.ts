@@ -31,7 +31,7 @@ test('boss defeat waits for confirmation when AI is on; manual mission retains n
    const e={aiEnabled,missionFinishPending:false,mode:'playing',bossEntity:boss,enemies:[boss],entityGroup:group,
       kills:0,comboCount:0,score:0,creditsEarned:0,waveSpawnQueue:['crawler'],
       groundHeightAt:()=>0,spawnParticles:()=>{},addDecal:()=>{},triggerExplosion:()=>{},
-      showBanner:()=>{},emitHud:()=>hud++,finishMission:(won:boolean)=>{assert.equal(won,true);ended++}};
+      clearBossEffects:()=>{},showBanner:()=>{},emitHud:()=>hud++,finishMission:(won:boolean)=>{assert.equal(won,true);ended++}};
    methods.killEnemy.call(e,boss);
    return {e,getEnded:()=>ended,getHud:()=>hud};
  };

@@ -109,6 +109,8 @@ export function GameHud({
             <MapPin size={11}/><span>{hud.activeWaypointName}</span><b>{hud.activeWaypointDist}m</b>
           </div>}
           {hud.boostTimer>0.1 && <div className="sector-bonus font-mono-num"><Zap size={11}/> {hud.boostTimer.toFixed(1)}d</div>}
+          {hud.worldEvent && <div className="sector-event" style={{color:hud.worldEvent.color}}><MapPin size={11}/><span>{hud.worldEvent.label} · {hud.worldEvent.distance}m · {hud.worldEvent.seconds}d{hud.worldEvent.remaining>0?' · '+hud.worldEvent.remaining+' alien':''}</span></div>}
+          {(hud.relicTimer??0)>0.1 && <div className="sector-bonus" style={{color:'#e879f9'}}>◆ Relik {Math.ceil(hud.relicTimer??0)}d</div>}
           {hud.comboCount>=3 && <div className="sector-bonus">x{hud.comboCount} KOMBO</div>}
         </div>
 
@@ -206,6 +208,7 @@ export function GameHud({
                 />
               ))}
 
+              {hud.worldEvent && <circle cx={radarHalf+hud.worldEvent.x*radarScale} cy={radarHalf+hud.worldEvent.z*radarScale} r="4.5" fill="none" stroke={hud.worldEvent.color} strokeWidth="1.8"/>}
               {hud.minimapPickups.map((p, idx) => (
                 <circle
                   key={`p-${idx}`}
@@ -213,7 +216,7 @@ export function GameHud({
                   cy={radarHalf + p.z * radarScale}
                   r="1.9"
                   fill={
-                    p.type === 'medkit'
+                    p.type === 'relic' ? '#e879f9' : p.type === 'medkit'
                       ? '#22c55e'
                       : p.type === 'credit'
                       ? '#fbbf24'
