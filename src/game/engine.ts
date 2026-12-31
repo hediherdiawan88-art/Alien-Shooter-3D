@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { eventPosition, nextEventKind, eventStatus, EVENT_LABELS, EVENT_COLORS, bossPhaseColor, type EventKind } from './worldEvents';
 import { SurfaceImpact, type SurfaceKind } from './surfaceImpact';
-import { buildRuin, chooseRuin, containsRuin, toWorld, toLocal, resolveRuinMove, wallNear, wallNormal, wallSurface, wallCircles, RUIN_ENEMIES, RUIN_CRATES, RUIN_STAIRS, BUNKER_ENEMIES, BUNKER_CRATES, BUNKER_ENTRANCE, BUNKER_EXIT, BUNKER_GENERATOR, BUNKER_Y, bunkerWaypoint, type RuinPlan, type RuinVisual } from './ruin';
+import { buildRuin, chooseRuin, containsRuin, toWorld, toLocal, resolveRuinMove, wallNear, wallNormal, wallSurface, wallCircles, RUIN_ENEMIES, RUIN_CRATES, RUIN_STAIRS, BUNKER_ENEMIES, BUNKER_CRATES, BUNKER_ENTRANCE, BUNKER_EXIT, BUNKER_GENERATOR, BUNKER_Y, bunkerWaypoint, clearRuinLane, ruinWalkNext, ruinRoomCenters, type RuinPlan, type RuinVisual } from './ruin';
 import { CinematicScatter } from './cinematicScatter';
 import { decideCompanion, nextRoam, type CompanionDecision, type Point } from './survivorAi';
 import { preloadAlienAssets, makeArtistAlien, attachArtistAlien, alienAssetReady, type ArtistAlien } from './alienAssets';
@@ -396,6 +396,7 @@ export class SectorZeroEngine {
   private aiTick = 0;
   private roam: Point = {x:10,z:10};
   private roamTimer = 0;
+  private roomRoamIndex = -1;
   private moveTouch = {held:false,x:0,z:0};
   private aimTouch = {held:false,x:0,z:0};
   private fieldAid = 2;
@@ -638,30 +639,45 @@ export class SectorZeroEngine {
     this.fieldAidStatus=Math.max(0,this.fieldAidStatus-dt);
     if(!this.aiEnabled) return {x:manual.x,z:manual.z,aim:null,fire:false,status:'AI OFF'} as CompanionDecision;
     const pos={x:this.playerX,z:this.playerZ};
-    const indoorWalls=this.ruinAvoid??[];
+    const plan=this.ruinPlan, inRoom=!!plan&&(this.bunkerActive||containsRuin(plan,pos,-.4));
+    const sameArea=(q:Point)=>!plan||this.bunkerActive||containsRuin(plan,q,-.4)===inRoom;
+    const visible=(q:Point)=>sameArea(q)&&(!plan||clearRuinLane(plan,pos,q,.04));
+    const localThreats=this.enemies.filter(visible);
+    const indoorWalls=inRoom?[]:(this.ruinAvoid??[]);
     const forbidden=this.waypointBeacons.filter(w=>!w.completed).map(w=>({x:w.x,z:w.z,radius:5.2}))
       .concat(this.nests.filter(n=>n.alive).map(n=>({x:n.x,z:n.z,radius:3.2})));
     this.roamTimer-=dt;
-    if(this.roamTimer<=0||Math.hypot(this.roam.x-pos.x,this.roam.z-pos.z)<2.2) {
-      if(this.bunkerActive){
-        const pick=BUNKER_ENEMIES[Math.floor(Math.random()*BUNKER_ENEMIES.length)],here=bunkerWaypoint(pos,pick);
-        this.roam=here??pick;
-      }else this.roam=nextRoam(pos,this.arenaRadius,Math.random,forbidden.concat(this.obstacles));
-      this.roamTimer=7;
+    if(inRoom&&plan){
+      const rooms=ruinRoomCenters(plan);
+      if(this.roomRoamIndex<0){
+        this.roomRoamIndex=rooms.reduce((best,q,i)=>Math.hypot(q.x-pos.x,q.z-pos.z)<Math.hypot(rooms[best].x-pos.x,rooms[best].z-pos.z)?i:best,0);
+        this.roam=rooms[this.roomRoamIndex];
+      }
+      if(Math.hypot(this.roam.x-pos.x,this.roam.z-pos.z)<1.4){
+        this.roomRoamIndex=(this.roomRoamIndex+1)%rooms.length;this.roam=rooms[this.roomRoamIndex];
+      }
+    }else{
+      if(this.roomRoamIndex>=0){this.roomRoamIndex=-1;this.roamTimer=0;}
+      if(this.roamTimer<=0||Math.hypot(this.roam.x-pos.x,this.roam.z-pos.z)<2.2){
+        this.roam=nextRoam(pos,this.arenaRadius,Math.random,forbidden.concat(this.obstacles,indoorWalls));this.roamTimer=7;
+      }
     }
+    if(this.aiDecision?.aim&&!visible(this.aiDecision.aim))this.aiTick=0;
     this.aiTick-=dt;
     if(this.aiTick<=0) {
       this.aiDecision=decideCompanion({pos,hp:this.playerHp/this.playerMaxHp,shield:this.playerShield/Math.max(1,this.playerMaxShield),
        range:computeWeaponStats(this.save,this.activeWeaponId).range,arenaRadius:this.arenaRadius,
-       threats:this.enemies,danger:[...this.bullets.filter(b=>b.fromEnemy),...(this.bossWarning?[{x:this.bossWarning.x,z:this.bossWarning.z,radius:10.5}]:[])],
-       supplies:this.pickups,crates:this.breakables.filter(b=>b.alive&&b.kind!=='bio_pod'),
+       threats:plan?localThreats:this.enemies,danger:[...this.bullets.filter(b=>b.fromEnemy&&visible(b)),...(this.bossWarning?[{x:this.bossWarning.x,z:this.bossWarning.z,radius:10.5}]:[])],
+       supplies:this.pickups.filter(sameArea),crates:this.breakables.filter(b=>b.alive&&b.kind!=='bio_pod'&&visible(b)),
        obstacles:this.obstacles.concat(indoorWalls),forbidden,roam:this.roam,manual,enabled:true,
+       walkNext:inRoom&&plan?(goal)=>ruinWalkNext(plan,pos,goal):undefined,
+       walkClear:inRoom&&plan?(a,b)=>clearRuinLane(plan,a,b,.719):undefined,
        allowBoss:this.mission.type==='boss'&&!this.missionFinishPending});
       this.aiTick=.10;
     }
     // Two finite field dressings per mission, only when it is safe to recover.
     if(this.fieldAid>0&&this.fieldAidCooldown<=0&&this.playerHp<this.playerMaxHp*.43&&
-       !this.enemies.some(e=>Math.hypot(e.x-pos.x,e.z-pos.z)<8)){
+       !localThreats.some(e=>Math.hypot(e.x-pos.x,e.z-pos.z)<8)){
       this.fieldAid--;this.fieldAidCooldown=15;this.fieldAidStatus=2;
       this.playerHp=Math.min(this.playerMaxHp,this.playerHp+Math.round(this.playerMaxHp*.24));
       this.showBanner('MEDKIT DARURAT · NYAWA PULIH',1.8);this.audio.playPickup();
@@ -679,7 +695,7 @@ export class SectorZeroEngine {
     // Shifting camera target left puts the character on the right side (for left menu overlay)
     // Shifting camera target right puts the character on the left side (for right armory overlay)
     this.showcaseOffsetTarget = align === 'right' ? -1.8 : 2.1;
-    if(this.mode==='showcase'&&this.playerRig)this.playerRig.weaponMount.visible=this.realisticChar!==null;
+
   }
 
   public returnToShowcase(align: 'right' | 'left' = 'right') {
@@ -734,7 +750,7 @@ export class SectorZeroEngine {
     this.terrainSeed = missionId.charCodeAt(1) * 7.3 + 3.1;
     this.missionFinalized = false;
     this.missionFinishPending=false;this.clearInput();
-    this.aiTick=0;this.roamTimer=0;this.eliteTimer=18+Math.random()*16;
+    this.aiTick=0;this.roamTimer=0;this.roomRoamIndex=-1;this.eliteTimer=18+Math.random()*16;
     this.fieldAid=2;this.fieldAidCooldown=0;this.fieldAidStatus=0;
     this.zoomFactor=1;
     this.clearDynamicScene();
@@ -808,7 +824,7 @@ export class SectorZeroEngine {
 
     this.audio.setCombatIntensity(true);
     this.mode = 'playing';
-    if(this.playerRig)this.playerRig.weaponMount.visible=true;
+    if(this.playerRig){this.playerRig.weaponMount.visible=true;this.playerRig.flashlightMount.visible=true;}
     this.lastTimestamp = performance.now();
     this.emitHud();
   }
@@ -1461,6 +1477,7 @@ export class SectorZeroEngine {
     const rig = buildOperativeModel(op, weaponId);
     this.playerRig = rig;
     rig.weaponMount.visible=this.mode!=='showcase';
+    rig.flashlightMount.visible=this.mode!=='showcase';
     rig.root.position.set(this.playerX, this.groundHeightAt(this.playerX, this.playerZ), this.playerZ);
     rig.root.rotation.y = this.playerYaw;
     this.entityGroup.add(rig.root);
@@ -1487,7 +1504,8 @@ export class SectorZeroEngine {
       }
 
       this.realisticChar = loaded;
-      rig.weaponMount.visible=true;
+      rig.weaponMount.visible=this.mode!=='showcase';
+      rig.flashlightMount.visible=this.mode!=='showcase';
       // Hide procedural body parts but keep weaponMount, muzzlePoint, flashlightMount & shieldShell active!
       const keep = new Set<THREE.Object3D>([rig.weaponMount, rig.flashlightMount, rig.shieldShell]);
       for (const child of rig.body.children) {
@@ -2376,7 +2394,7 @@ export class SectorZeroEngine {
       this.camera.lookAt(lookX, 1.32, lookZ);
       if (this.playerRig) {
         if (this.realisticChar) {
-          this.realisticChar.updateLocomotion(dt, 0, true);
+          this.realisticChar.updateLocomotion(dt, 0, false);
           this.playerRig.body.position.y = 0;
         } else {
           this.playerRig.body.position.y = Math.sin(elapsedSec * 1.9) * 0.028;
@@ -2751,7 +2769,7 @@ export class SectorZeroEngine {
 
   private warpPlayer(x:number,z:number){
     this.playerX=x;this.playerZ=z;this.aimWorldX=x;this.aimWorldZ=z-5;
-    this.dashTimer=0;this.aiTick=0;this.roamTimer=0;this.transitionCooldown=2;
+    this.dashTimer=0;this.aiTick=0;this.roamTimer=0;this.roomRoamIndex=-1;this.transitionCooldown=2;
     const y=this.groundHeightAt(x,z);this.camera.position.set(x,y+21.5*this.zoomFactor,z+17.5*this.zoomFactor);
     this.camera.lookAt(x,y+1,z);this.playerRig?.root.position.set(x,y,z);
   }

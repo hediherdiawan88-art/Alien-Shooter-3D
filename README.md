@@ -55,3 +55,9 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - The menu displays a stylized cosmetic arm pose on loaded hero models. In gameplay this is applied only while standing still and firing; locomotion stays the original artist animation. No gameplay/equipment statistics or effects changed by the pose.
 - Existing temporary surface effects now also cover nests, barrels, blast locations and other hit objects in all missions. Crates keep their previous destruction and loot.
 - Original 0.6.0 Urban Ruins remains stored as commit 685f85d580c5513b81a6247f08d1833076db0839.
+
+### Corridor Sense (0.7.1)
+- Indoor exploration respects the actual wall geometry, independently of camera transparency. Outdoor creatures and occluded creatures do not distract the avatar inside the ruined station; basement rooms are explored through their existing openings.
+- Room navigation follows a graph of corridor openings and keeps manual joystick/keyboard priority. Existing blackout, return arrows and all gameplay content remain.
+- The menu now uses the selected character's original idle animation, with held equipment and physical flashlight prop hidden. Stage illumination remains; gameplay appearance is unchanged.
+- Same signed test application ID, version code 8; update in place. 

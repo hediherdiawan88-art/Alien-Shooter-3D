@@ -59,6 +59,45 @@ export function chooseRuin(city:Point,arena:number):RuinPlan{
 export function wallBlocked(v:Point,r=.1,plan?:RuinPlan){
  return (plan?wallsFor(plan):RUIN_WALLS).some(w=>Math.abs(v.x-w.x)<w.w/2+r&&Math.abs(v.z-w.z)<w.d/2+r);
 }
+/** Exact walls in the fictional map, independent of camera cutaway opacity. */
+export function clearRuinLane(plan:RuinPlan,from:Point,to:Point,padding=0):boolean {
+ const a=toLocal(plan,from),b=toLocal(plan,to);
+ return !wallsFor(plan).some(w=>{
+   let lo=0,hi=1;
+   for(const axis of ['x','z'] as const){
+     const half=(axis==='x'?w.w:w.d)/2+padding,delta=b[axis]-a[axis],offset=a[axis]-w[axis];
+     if(Math.abs(delta)<1e-9){if(Math.abs(offset)>half)return false;continue;}
+     const t1=(-half-offset)/delta,t2=(half-offset)/delta;
+     lo=Math.max(lo,Math.min(t1,t2));hi=Math.min(hi,Math.max(t1,t2));
+     if(lo>hi)return false;
+   }
+   return true;
+ });
+}
+/** Portal pairs are on either side of every room opening. Route walking
+ * through the openings rather than straight into a partition. */
+export function ruinRoomCenters(p:RuinPlan):Point[]{
+ return (p.bunker?[{x:0,z:21},{x:0,z:11},{x:0,z:1},{x:0,z:-9},{x:0,z:-21}]:[{x:0,z:10},{x:0,z:0},{x:0,z:-10}]).map(v=>toWorld(p,v));
+}
+export function ruinWalkNext(p:RuinPlan,from:Point,to:Point):Point|null {
+ const pad=.719;
+ if(clearRuinLane(p,from,to,pad))return to;
+ const portals=p.bunker?[{x:14,z:16},{x:-14,z:6},{x:14,z:-4},{x:-14,z:-14}]:
+   [{x:8,z:5},{x:-8,z:-5},{x:0,z:15}];
+ const nodes=[from,to,...portals.flatMap(q=>[-2,2].map(d=>toWorld(p,{x:q.x,z:q.z+d})))];
+ const dist=nodes.map(()=>Infinity),prev=nodes.map(()=>-1),used=new Set<number>();dist[0]=0;
+ for(let step=0;step<nodes.length;step++){
+   let u=-1;for(let i=0;i<nodes.length;i++)if(!used.has(i)&&(u<0||dist[i]<dist[u]))u=i;
+   if(u<0||!Number.isFinite(dist[u]))break;if(u===1)break;used.add(u);
+   for(let v=1;v<nodes.length;v++){
+     if(used.has(v)||!clearRuinLane(p,nodes[u],nodes[v],pad))continue;
+     const d=dist[u]+Math.hypot(nodes[u].x-nodes[v].x,nodes[u].z-nodes[v].z);
+     if(d<dist[v]){dist[v]=d;prev[v]=u;}
+   }
+ }
+ if(prev[1]<0)return null;
+ let n=1;while(prev[n]>0)n=prev[n];return nodes[n];
+}
 /** Axis-separated movement is stable even against tall walls. */
 export function resolveRuinMove(p:RuinPlan,from:Point,to:Point,r:number):Point{
  const a=toLocal(p,from),b=toLocal(p,to);
