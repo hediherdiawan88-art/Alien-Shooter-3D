@@ -1,0 +1,16 @@
+# Environment model credits
+
+All eight assets are **CC0 1.0** (https://creativecommons.org/publicdomain/zero/1.0/); use, adaptation and redistribution permitted. No endorsement implied. Source pages verified 2026-12-31. Real artist geometry replaces primitive placeholder props without changing mission layout or obstacle radii.
+
+| Local GLB | Author | Source / transformation | Triangles | SHA-256 |
+|---|---|---|---:|---|
+| CommonTree_Dead_1.glb | Quaternius | https://quaternius.com/packs/ultimatestylizednature.html — https://github.com/trebeljahr/quaternius-showcase/blob/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/nature_pack/CommonTree_Dead_1.glb | 2360 | 7bc79946fb61e3e036a29833c7cef7d78df5c1eb4f96afc3c303fe22a0cec5a0 |
+| CommonTree_Dead_3.glb | Quaternius | https://quaternius.com/packs/ultimatestylizednature.html — https://github.com/trebeljahr/quaternius-showcase/blob/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/nature_pack/CommonTree_Dead_3.glb | 944 | db7e6b61f0aaae3e10e95186a48d0637d3b61f91580ca0a1a7cbee8b57724c50 |
+| PineTree_3.glb | Quaternius | https://quaternius.com/packs/ultimatestylizednature.html — https://github.com/trebeljahr/quaternius-showcase/blob/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/nature_pack/PineTree_3.glb | 2383 | 996806cadf03c7ae8ea08602e140e00c5588a46d25ae2e082c8ccf67768a07cf |
+| big-building.glb | Quaternius | https://poly.pizza/m/AVCS8jUd2l — Original GLB from source public listing | 7004 | d3b2454f1adb22db87345cb3d5e903593b76b55640f288de1fecf327086b1549 |
+| building.glb | Quaternius | https://poly.pizza/m/ZSYgIuHfYb — Original GLB from source public listing | 9734 | 5e68952e463c2d90a9ce4892f59fa3242fc21d0b2e27f1b325f73b38437bebb9 |
+| factory-building.glb | James Ray Cock | https://polyhaven.com/a/modular_factory_facade — Original modular brick walls + matching window/door inserts + cornices, assembled into four-sided three-story facade. Geometry merged/decimated; maps 512px. Poly Haven API source files MD5 verified. | 22168 | 6dd85d68475f80978241d275eae817ac43ac13aca653334c5f9bb4f2a72da80f |
+| factory-wall.glb | James Ray Cock | https://polyhaven.com/a/modular_factory_facade — Same pack: two matching brick/window bays merged and re-exported for warehouse walls. Maps 512px. Poly Haven API source files MD5 verified. | 4164 | abf68ffbe572212c2d0ded21f31e7d27c9ec1e64610fd0b27ddf8d8069a36546 |
+| pine-photo.glb | Rico Cilliers (modeling), Rob Tuytel (photography) | https://polyhaven.com/a/pine_sapling_small — Source B variant; foliage decimated 121749→7304 triangles, bark 486 unchanged; textures scaled to 512 px, repacked GLB. Poly Haven API source files MD5 verified. | 7790 | 5f6c1bdd4d3d26155e9305bf238bb3781958a98cc74b963b5af429c032b213d0 |
+
+Poly Haven license: https://polyhaven.com/license. All GLBs are self-contained for offline gameplay. Models are rescaled/grounded to the original footprints, and tactical material tinting occurs only in game. Factory brick/wood/metal surfaces retain photo textures and normal maps. The original warehouse entrance, roof, exposed beam and amber bay lamp remain in place. Original placeholder geometry remains only while loading or if an asset is unavailable.

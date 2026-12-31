@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getWeapon } from './data';
 import { readyVehicle, upgradeVehicleWhenReady } from './vehicleAssets';
+import { readyEnvironment, upgradeEnvironmentWhenReady, upgradeWarehouseWalls } from './environmentAssets';
 import type { BreakableKind, EnemyKind, OperativeDef, WeaponId } from './types';
 
 export interface OperativeRig {
@@ -802,6 +803,10 @@ export function buildRockOutcrop(color: string, scale = 1): THREE.Group {
 
 export function buildTreeProp(isDead: boolean, variant: number, scale = 1): THREE.Group {
   const group = new THREE.Group();
+  const kind = isDead ? 'dead' : 'pine';
+  const artist = readyEnvironment(kind, variant, scale);
+  if (artist) {group.add(artist);return group;}
+  upgradeEnvironmentWhenReady(group, kind, variant, scale);
   const trunkMat = new THREE.MeshStandardMaterial({
     color: isDead ? '#382f29' : '#4a3525',
     roughness: 0.92,
@@ -860,6 +865,9 @@ export function buildBuildingProp(
   wallTex: THREE.CanvasTexture
 ): THREE.Group {
   const group = new THREE.Group();
+  const artist = readyEnvironment('building', variant, scale);
+  if (artist) {group.add(artist);return group;}
+  upgradeEnvironmentWhenReady(group, 'building', variant, scale);
   const widths = [6.2, 5.4, 7.0, 5.8];
   const depths = [5.6, 6.2, 5.4, 5.8];
   const heights = [9.5, 13.0, 7.8, 11.4];
@@ -975,6 +983,7 @@ export function buildWarehouseProp(metalTex: THREE.CanvasTexture): THREE.Group {
   lamp.position.set(0, 4.65, 3.5);
 
   group.add(backWall, sideL, sideR, roofL, roofR, beam, lamp);
+  upgradeWarehouseWalls(group, [backWall, sideL, sideR]);
   return group;
 }
 

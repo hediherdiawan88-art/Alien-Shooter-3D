@@ -53,40 +53,137 @@
   }
 }
 
-/* AI companion: one compact button with clear state, no extra settings menu. */
-.sector-ai-button { border:1px solid #fff3; color:#cbd5e1; background:#101822e6; border-radius:999px; min-width:40px; height:36px; padding:0 12px; font:700 12px "Chakra Petch",sans-serif; cursor:pointer; }
-.sector-ai-on { color:#b9ffeb; background:#064e3bde; border-color:#2dd4bf; box-shadow:0 0 18px #14b8a640; }
-.sector-ai-status { color:#a7f3d0; background:#052e2cdd; border:1px solid #14b8a65c; border-radius:12px; padding:5px 9px; font-size:10px; font-weight:700; letter-spacing:.05em; }
-.sector-elite-status { color:#ffe4b5; background:#2b1710de; border:1px solid #f9731680; padding:5px 8px; border-radius:8px; font-size:10px; min-width:110px; }
-.sector-elite-status span { display:block; color:#fbbf24; font-family:monospace; }
-.sector-elite-bar { height:4px; background:#451a03; margin-top:3px; border-radius:4px; overflow:hidden; }
-.sector-elite-bar i { height:100%; display:block; background:linear-gradient(90deg,#f97316,#fde68a); }
+/* Sector Zero field HUD: information hugs the corners, leaving the world open. */
+:root { --sector-hud-edge: 12px; --sector-stick-size: 102px; --sector-chip: 34px; }
+.sector-hud { color:#e6edf3; font-size:11px; user-select:none; -webkit-user-select:none; }
+.sector-hud-top {
+ position:absolute; inset:var(--sector-hud-edge) var(--sector-hud-edge) auto; display:grid;
+ grid-template-columns:minmax(0,1fr) minmax(110px,216px) minmax(0,1fr);
+ gap:10px; align-items:start;
+}
+.sector-objective {
+ justify-self:start; min-width:0; max-width:100%; padding:5px 8px;
+ border-left:2px solid #fbbf24a0; background:linear-gradient(90deg,#101720d0,#10172022);
+ border-radius:3px 7px 7px 3px; text-shadow:0 1px 3px #000;
+}
+.sector-objective-title { font:700 11px "Chakra Petch",system-ui,sans-serif; color:#fde68a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; letter-spacing:.035em; }
+.sector-objective-stats { display:flex; flex-wrap:wrap; align-items:center; gap:4px; color:#e2e8f0; font-size:10px; line-height:1.35; }
+.sector-objective-stats span { display:inline-flex; align-items:center; gap:2px; white-space:nowrap; }
+.sector-dot,.sector-objective-time { color:#aab8c8; }
+.sector-waypoint { display:flex; align-items:center; gap:3px; min-width:0; margin-top:3px; color:#fbbf24; font-size:9px; }
+.sector-waypoint svg,.sector-waypoint b { flex:none; }
+.sector-waypoint span { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sector-bonus { display:inline-flex; align-items:center; color:#fde047; text-shadow:0 1px 5px #000; font-size:9px; font-weight:700; margin:3px 7px 0 0; }
+.sector-hud-center { min-width:0; display:flex; align-items:stretch; flex-direction:column; gap:4px; }
+.sector-vitals { width:100%; display:grid; gap:3px; padding:4px 6px; border-radius:7px; background:#0d151eda; border:1px solid #b7d8eb22; }
+.sector-vital-row { display:grid; grid-template-columns:14px minmax(0,1fr) 25px; gap:5px; align-items:center; }
+.sector-vital-icon { display:grid; place-items:center; }
+.sector-vital-track { height:6px; overflow:hidden; border-radius:3px; background:#01070dad; border:1px solid #fff1; }
+.sector-vital-track i { display:block; height:100%; transition:width .15s ease-out; border-radius:2px; }
+.sector-vital-value { font-size:10px; line-height:1.1; text-align:right; color:#e2e8f0; }
+.sector-hp .sector-vital-icon { color:#86efac; }
+.sector-hp .sector-vital-track i { background:linear-gradient(90deg,#059669,#86efac); box-shadow:0 0 7px #34d399aa; }
+.sector-hp-low .sector-vital-icon { color:#fca5a5; }
+.sector-hp-low .sector-vital-track i { background:linear-gradient(90deg,#b91c1c,#fb7185); box-shadow:0 0 7px #f87171aa; }
+.sector-shield .sector-vital-icon { color:#7dd3fc; }
+.sector-shield .sector-vital-track i { background:linear-gradient(90deg,#0284c7,#67e8f9); box-shadow:0 0 7px #38bdf8aa; }
+.sector-boss,.sector-elite-status { min-width:0; background:#180d13d9; border:1px solid #fb718555; padding:4px 6px; border-radius:6px; color:#fecdd3; font-size:10px; }
+.sector-elite-status { background:#281a0ed9; color:#fde68a; border-color:#f9731655; }
+.sector-encounter-label { display:flex; align-items:center; justify-content:space-between; gap:4px; }
+.sector-encounter-label span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; font-weight:700;}
+.sector-encounter-label b { font-size:9px; flex:none; }
+.sector-encounter-bar { height:4px; background:#0008; margin-top:3px; border-radius:3px; overflow:hidden; }
+.sector-encounter-bar i { height:100%; display:block; background:linear-gradient(90deg,#ef4444,#fbbf24); transition:width .15s; }
+.sector-elite-status .sector-encounter-bar i { background:linear-gradient(90deg,#f97316,#fde68a); }
+.sector-mission-banner { color:#fde68a; background:#151b23ae; border-radius:5px; text-shadow:0 1px 4px #000; text-align:center; font-weight:700; padding:3px 5px; font-size:11px; line-height:1.3; overflow-wrap:anywhere; }
+.sector-hud-right { justify-self:end; display:flex; flex-direction:column; align-items:flex-end; gap:4px; min-width:0; }
+.sector-quick-buttons { display:flex; gap:4px; align-items:center; }
+.sector-ai-button,.sector-hud-icon {
+ border:1px solid #a9d1e53b; color:#d8e5ed; background:#101923d9; border-radius:50%;
+ width:var(--sector-chip); height:var(--sector-chip); display:inline-grid; place-items:center;
+ position:relative; flex:none; cursor:pointer; touch-action:manipulation; font:700 11px "Chakra Petch",sans-serif;
+ box-shadow:0 1px 9px #0004; padding:0;
+}
+.sector-hud-icon:disabled { opacity:.45; cursor:default; }
+.sector-hud-icon:focus-visible,.sector-ai-button:focus-visible,.sector-weapon:focus-visible,.sector-radar:focus-visible { outline:2px solid #67e8f9; outline-offset:2px; }
+.sector-ai-on { color:#b9ffeb; background:#064e3bde; border-color:#2dd4bf; box-shadow:0 0 14px #14b8a650; }
+.sector-tool-on { color:#fde68a; border-color:#fbbf24; background:#5c4017b9; }
+.sector-grenade b { position:absolute; right:1px; bottom:1px; color:#fbbf24; text-shadow:0 1px 4px #000; font-size:9px; }
+.sector-radar { width:100px; height:100px; border-radius:50%; overflow:hidden; background:#0a1017bb; border:1px solid #b7d8eb35; box-shadow:0 1px 9px #0004; padding:0; cursor:zoom-in; transition:width .18s,height .18s; touch-action:manipulation; }
+.sector-radar-expanded { width:min(190px,40vw); height:min(190px,40vw); cursor:zoom-out; }
+.sector-ai-status { max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#a7f3d0; background:#052e2cbb; border:1px solid #14b8a64c; border-radius:6px; padding:3px 5px; font-size:9px; font-weight:700; line-height:1.2; letter-spacing:.03em; }
+.sector-ai-status span { opacity:.85; }
+.sector-finish-button { background:#064e3bda; color:#d1fae5; border:1px solid #34d39990; border-radius:6px; display:flex; gap:3px; align-items:center; font-size:10px; font-weight:800; padding:5px 7px; cursor:pointer; touch-action:manipulation; }
+.sector-hud-bottom { display:flex; justify-content:space-between; align-items:flex-end; position:absolute; inset:auto var(--sector-hud-edge) var(--sector-hud-edge); gap:5px; }
+.sector-tactical-tools { display:flex; align-items:center; gap:5px; }
+.sector-weapon {
+ width:170px; min-width:0; flex:none; display:flex; flex-direction:column; align-items:stretch; gap:2px;
+ background:linear-gradient(145deg,#192331e8,#0e151ecd); border:1px solid #a9d1e53b; border-radius:8px;
+ color:#e2e8f0; padding:4px 7px; cursor:pointer; text-align:left; box-shadow:0 2px 12px #0004; touch-action:manipulation;
+}
+.sector-weapon-head { display:flex; justify-content:space-between; align-items:center; gap:4px; min-width:0; }
+.sector-weapon-picture { width:78px; height:28px; color:#c7d5e5; filter:drop-shadow(0 1px 1px #000); }
+.sector-weapon-plasma .sector-weapon-picture { color:#7dd3fc; filter:drop-shadow(0 0 3px #38bdf888); }
+.sector-ammo-number { display:flex; align-items:baseline; gap:2px; white-space:nowrap; }
+.sector-ammo-number b { color:var(--weapon-accent,#fbbf24); font-size:17px; line-height:1; }
+.sector-ammo-number span { font-size:10px; color:#aebdcc; }
+.sector-ammo-number svg { align-self:center; color:#fde68a; }
+.sector-magazine { display:flex; gap:2px; height:7px; align-items:stretch; overflow:hidden; }
+.sector-round { flex:1; position:relative; background:#05090fcc; border:1px solid #d4e5f020; border-radius:1px; overflow:hidden; min-width:0; }
+.sector-round i { position:absolute; bottom:0; left:0; right:0; background:linear-gradient(0deg,var(--weapon-accent,#fbbf24),#fff4cf); transition:height .12s ease-out; }
+.sector-magazine-reload .sector-round i { transition:height .1s linear; }
+.sector-energy-track { position:relative; width:100%; height:6px; background:#061a285e; border:1px solid #38bdf84d; border-radius:4px; overflow:hidden; }
+.sector-energy-track i { display:block; position:relative; height:100%; background:linear-gradient(90deg,#0369a1,#22d3ee,#e0f2fe); border-radius:3px; box-shadow:0 0 6px #38bdf8; transition:width .15s ease-out; overflow:hidden; }
+.sector-energy-track i::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent,#f0fdffcc,transparent); width:45%; animation:sector-energy-flow 1.15s linear infinite; }
+.sector-weapon-slots { display:flex; gap:3px; justify-content:center; margin-top:1px; }
+.sector-weapon-slots i { height:2px; width:7px; border-radius:2px; background:#7b91a355; }
+.sector-weapon-slots i.active { background:var(--weapon-accent,#fbbf24); box-shadow:0 0 3px var(--weapon-accent,#fbbf24); }
+.sector-reload-spin { animation:sector-reload-spin 1s linear infinite; }
+@keyframes sector-energy-flow { from { transform:translateX(-120%); } to { transform:translateX(330%); } }
+@keyframes sector-reload-spin { to { transform:rotate(360deg); } }
+
 .sector-mobile-controls { display:none; }
 @media (pointer:coarse), (max-width:700px) {
- .sector-hud { padding:8px !important; }
- .sector-mobile-controls { display:flex; position:fixed; inset:auto 12px 12px; z-index:35; align-items:flex-end; justify-content:space-between; gap:8px; pointer-events:none; touch-action:none; }
- .sector-stick { pointer-events:auto; touch-action:none; user-select:none; -webkit-user-select:none; height:112px; width:112px; border:1px solid #b7d4e866; border-radius:50%; background:radial-gradient(circle,#1630499c,#091422b0); position:relative; display:grid; place-items:center; box-shadow:inset 0 0 22px #4ea9d422; flex:none; }
- .sector-stick-aim { border-color:#fbbf2480; background:radial-gradient(circle,#60381966,#1a1520b5); }
- .sector-stick-knob { pointer-events:none; width:42px; height:42px; border-radius:50%; border:1px solid #c9dce5aa; background:linear-gradient(150deg,#b9d4e599,#24435acc); box-shadow:0 5px 17px #0009; z-index:1; grid-area:1/1; }
- .sector-stick-aim .sector-stick-knob { border-color:#ffca6680; background:linear-gradient(150deg,#ffc46b99,#573312dd); }
+ :root { --sector-hud-edge:8px; --sector-stick-size:clamp(76px,22vh,105px); --sector-chip:32px; }
+ .sector-hud-top { grid-template-columns:minmax(0,1fr) minmax(94px,155px) minmax(108px,1fr); gap:5px; }
+ .sector-objective { padding:4px 5px; }
+ .sector-objective-title { font-size:10px; }
+ .sector-objective-stats { font-size:9px; gap:3px; }
+ .sector-objective-time { display:none!important; }
+ .sector-vitals { padding:4px; gap:3px; }
+ .sector-vital-row { grid-template-columns:12px minmax(0,1fr) 20px; gap:3px; }
+ .sector-vital-value { font-size:9px; }
+ .sector-vital-icon svg { width:12px; height:12px; }
+ .sector-vital-track { height:5px; }
+ .sector-hud-right { gap:3px; }
+ .sector-radar { width:74px; height:74px; }
+ .sector-radar-expanded { width:min(145px,32vw); height:min(145px,32vw); }
+ .sector-ai-status { max-width:108px; font-size:8px; padding:2px 4px; }
+ .sector-weapon { width:132px; padding:4px 5px; }
+ .sector-weapon-picture { width:63px;height:23px; }
+ .sector-ammo-number b { font-size:15px; }
+ .sector-ammo-number span { font-size:9px; }
+ .sector-magazine { gap:1px; height:6px; }
+ .sector-hud-bottom { bottom:calc(var(--sector-stick-size) + var(--sector-hud-edge) + 5px); }
+ .sector-mobile-controls { display:flex; position:fixed; inset:auto var(--sector-hud-edge) var(--sector-hud-edge); z-index:35; align-items:flex-end; justify-content:space-between; gap:7px; pointer-events:none; touch-action:none; }
+ .sector-stick { pointer-events:auto; touch-action:none; user-select:none; -webkit-user-select:none; height:var(--sector-stick-size); width:var(--sector-stick-size); border:1px solid #b7d4e855; border-radius:50%; background:radial-gradient(circle,#16304970,#09142270); position:relative; display:grid; place-items:center; box-shadow:inset 0 0 18px #4ea9d422; flex:none; }
+ .sector-stick-aim { border-color:#fbbf2466; background:radial-gradient(circle,#60381955,#1a152077); }
+ .sector-stick-knob { pointer-events:none; width:39%; height:39%; border-radius:50%; border:1px solid #c9dce5aa; background:linear-gradient(150deg,#b9d4e580,#24435aaa); box-shadow:0 4px 12px #0007; z-index:1; grid-area:1/1; }
+ .sector-stick-aim .sector-stick-knob { border-color:#ffca6680; background:linear-gradient(150deg,#ffc46b88,#573312bb); }
  .sector-stick-guide { color:#aabec880; grid-area:1/1; }
- .sector-stick-label { position:absolute; bottom:9px; font:700 9px "Chakra Petch",sans-serif; letter-spacing:.09em; color:#e6edf3; pointer-events:none;}
- .sector-mobile-actions { pointer-events:auto; display:grid; grid-template-columns:repeat(2,37px); gap:7px; padding-bottom:6px; }
- .sector-mobile-actions button { width:37px; height:37px; display:grid; place-items:center; border-radius:50%; border:1px solid #ffffff44; color:#e2e8f0; background:#122033d9; touch-action:none; }
- .sector-hud-bottom { margin-bottom:124px; gap:6px !important; }
- .sector-vitals,.sector-weapon { padding:7px !important; max-width:47vw; width:auto!important; font-size:10px; }
- .sector-vitals .text-xs,.sector-weapon .text-xs { font-size:9px; }
- .sector-vitals .text-sm,.sector-weapon .text-sm {font-size:11px;}
- .sector-weapon .text-3xl {font-size:24px;}
- .sector-hud-top { gap:3px!important; }
- .sector-radar { transform:scale(.72); transform-origin:top right; margin-bottom:-37px; }
- .sector-ai-button { min-width:35px;height:33px;padding:0 8px; }
- .sector-ai-status { font-size:9px; padding:3px 5px; }
- .sector-elite-status { font-size:9px; padding:4px 6px; }
+ .sector-stick-label { position:absolute; bottom:6px; font:700 7px "Chakra Petch",sans-serif; letter-spacing:.06em; color:#e6edf3; pointer-events:none; }
+ .sector-mobile-actions { pointer-events:auto; display:flex; gap:7px; padding-bottom:2px; }
+ .sector-mobile-actions button { position:relative; width:36px; height:36px; display:grid; place-items:center; border-radius:50%; border:1px solid #ffffff44; color:#e2e8f0; background:#122033bb; touch-action:manipulation; }
+ .sector-mobile-actions button:disabled { opacity:.6; }
+ .sector-mobile-actions button small { position:absolute; font-size:8px; bottom:1px; right:1px; color:#fff; text-shadow:0 1px 3px #000; }
 }
-@media (pointer:coarse) and (max-height:435px) {
- .sector-stick {height:94px;width:94px;}
- .sector-hud-bottom {margin-bottom:104px;}
- .sector-vitals,.sector-weapon {padding:5px!important;}
- .sector-radar {transform:scale(.6);margin-bottom:-52px;}
+@media (max-width:420px) {
+ .sector-hud-top { grid-template-columns:minmax(75px,1fr) minmax(90px,110px) 104px; gap:4px; }
+ .sector-mission-banner { font-size:9px; }
+}
+@media (pointer:coarse) and (max-height:340px) {
+ :root { --sector-stick-size:76px; --sector-hud-edge:6px; --sector-chip:30px;}
+ .sector-radar { width:58px; height:58px; }
+ .sector-radar-expanded {width:110px;height:110px;}
+ .sector-mission-banner { font-size:9px; }
 }

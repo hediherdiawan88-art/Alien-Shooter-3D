@@ -1,4 +1,4 @@
-# Sector Zero – Alien Shooter 3D: Survivor AI – Cinematic Edition (test 0.2.0)
+# Sector Zero – Alien Shooter 3D: Survivor AI – Clear Vision (test 0.3.0)
 Original user project: [Alien-Shooter-3D](https://github.com/hediherdiawan88-art/Alien-Shooter-3D). The Survivor AI branch preserves the existing campaign, boss, armory, Free Roam and local saves.
 
 - One **AI** toggle. Automatic game-only alien combat, exploration, evade, supply search, two finite emergency medkits per mission and ordinary shield recovery. Joystick movement (even when held at center) or keyboard overrides autonomous movement; manual aim overrides auto fire. No mission/final boss is selected as an AI destination. Campaign completion is explicitly confirmed if AI is active.
@@ -23,3 +23,9 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - Audio bank loads locally and decodes once; gain limiting, voice cap, variation, and impact distance/panning keep overlapping auto-fire sounds controlled. See [audio attribution](AUDIO-ASSETS.md).
 - Same package and stable test signing key, version code 2; update without deleting the existing app. Android physical device verification is still required.
 - Authored vehicle props replace the old primitive models while preserving existing world generation and collision layout. See [vehicle asset credits](VEHICLE-ASSETS.md).
+
+### Clear Vision update (0.3.0)
+- Seven genuinely authored animated monster meshes from Quaternius' CC0 Ultimate Monsters pack. Fixed animation tracks overwriting visual scale and causing nearly invisible models; see [monster asset credits and technical notes](MONSTER-ASSETS.md).
+- Compact HUD, symbolic health/shield meters, one tap-to-cycle weapon card, visual magazine counter and plasma meter; pinch zoom without +/- buttons.
+- New authored tree and building models; existing lighting/mission layout preserved. See [environment asset credits](ENVIRONMENT-ASSETS.md).
+- Same offline APK application ID and test signing key, version code 3. Update in place.

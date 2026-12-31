@@ -1,11 +1,7 @@
+import { useState, type ReactNode, type CSSProperties } from 'react';
 import {
-  Crosshair,
-  Flashlight,
-  LogOut,
-  Pause,
-  Shield,
-  Volume2,
-  VolumeX,
+  Bomb, Crosshair, Flashlight, HeartPulse, LogOut, MapPin, Pause,
+  RotateCcw, Shield, Skull, Volume2, VolumeX, Zap,
 } from 'lucide-react';
 import { getWeapon } from '../game/data';
 import type { HudSnapshot, WeaponId } from '../game/types';
@@ -25,216 +21,126 @@ interface GameHudProps {
   onConfirmMission: () => void;
 }
 
-function formatTime(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+const percent = (value: number, max: number) => Math.max(0, Math.min(100, value / Math.max(1,max) * 100));
+function formatTime(sec: number) {
+  return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(Math.floor(sec % 60)).padStart(2, '0');
+}
+
+// Small, deliberately stylized silhouettes of the in-game fictional equipment.
+function WeaponSilhouette({weapon}: {weapon:WeaponId}) {
+  const body = weapon === 'plasma'
+    ? 'M7 21 20 11 66 11 83 16 111 16 117 22 108 28 79 27 68 34 44 34 39 42 30 42 33 28 17 28 7 31Z'
+    : weapon === 'shotgun'
+    ? 'M5 20 24 14 52 14 52 11 111 11 117 16 68 19 64 25 42 25 38 35 30 35 33 25 17 25 5 30Z'
+    : weapon === 'minigun'
+    ? 'M7 19 20 10 48 10 48 5 64 5 70 13 117 13 117 28 72 28 64 36 39 36 29 42 20 42 23 31 9 31Z'
+    : weapon === 'smg'
+    ? 'M7 20 21 14 31 9 79 9 96 14 111 14 111 19 89 20 76 27 60 27 58 41 47 41 43 28 35 28 31 39 23 39 25 27 7 31Z'
+    : 'M7 21 22 14 32 14 32 8 73 8 78 13 101 13 101 17 117 17 117 22 89 22 74 28 57 28 55 42 44 42 43 29 34 29 29 38 22 38 24 28 7 32Z';
+  return <svg className="sector-weapon-picture" viewBox="0 0 124 47" aria-hidden="true">
+    <path d={body} fill="currentColor" opacity=".92" stroke="currentColor" strokeLinejoin="round"/>
+    <path d={weapon === 'plasma' ? 'M22 19H65L79 23H107' : 'M24 20H73L83 17H105'}
+      stroke={weapon === 'plasma' ? '#7dd3fc' : '#101923'} strokeWidth={weapon === 'plasma'?4:2} strokeLinecap="round" fill="none"/>
+    {weapon === 'plasma' && <path d="M40 29H64" stroke="#f0fdff" strokeWidth="2" strokeLinecap="round"/>}
+  </svg>;
+}
+
+function Vitals({label,value,max,icon,styleName}:{label:string;value:number;max:number;icon:ReactNode;styleName:string}) {
+  const p=percent(value,max);
+  return <div className={`sector-vital-row ${styleName}`} title={`${label} ${Math.round(value)} / ${max}`}>
+    <span className="sector-vital-icon">{icon}</span>
+    <div className="sector-vital-track" role="progressbar" aria-label={label}
+      aria-valuemin={0} aria-valuemax={Math.max(1,max)} aria-valuenow={Math.max(0,Math.min(max,Math.round(value)))}>
+      <i style={{width: p+'%'}}/>
+    </div>
+    <span className="sector-vital-value font-mono-num">{Math.max(0,Math.round(value))}</span>
+  </div>;
+}
+
+function Magazine({hud}:{hud:HudSnapshot}) {
+  const plasma=hud.weaponId==='plasma';
+  const cap=Math.max(1,hud.maxAmmo);
+  const p=percent(hud.ammo,cap)/100;
+  const progress=hud.reloading ? p+(1-p)*Math.max(0,Math.min(1,hud.reloadProgress)) : p;
+  const slots=Math.min(cap,24);
+  return <div className={`sector-magazine ${plasma?'sector-magazine-plasma':''} ${hud.reloading?'sector-magazine-reload':''}`}
+    role="progressbar" aria-label={plasma?'Energi plasma':'Isi magazine'}
+    aria-valuemin={0} aria-valuemax={cap} aria-valuenow={Math.max(0,Math.min(cap,hud.ammo))}>
+    {plasma ? <div className="sector-energy-track"><i style={{width:progress*100+'%'}}/></div>
+      : Array.from({length:slots},(_,i)=>
+          <span key={i} className="sector-round"><i style={{height:Math.max(0,Math.min(1,progress*slots-i))*100+'%'}}/></span>)}
+  </div>;
 }
 
 export function GameHud({
-  hud,
-  loadout,
-  missionTitle,
-  soundEnabled,
-  onTogglePause,
-  onToggleFlashlight,
-  onToggleSound,
-  onSelectSlot,
-  onThrowGrenade,
-  onExtractFreeRoam,
-  onToggleAI,
-  onConfirmMission,
+  hud, loadout, missionTitle, soundEnabled, onTogglePause, onToggleFlashlight,
+  onToggleSound, onSelectSlot, onThrowGrenade, onExtractFreeRoam, onToggleAI, onConfirmMission,
 }: GameHudProps) {
   const activeWeapon = getWeapon(hud.weaponId);
-  const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
-  const shieldPct = Math.max(0, Math.min(100, (hud.shield / Math.max(1, hud.maxShield)) * 100));
-  const bossPct = Math.max(0, Math.min(100, (hud.bossHp / Math.max(1, hud.bossMaxHp)) * 100));
-
+  const [radarExpanded,setRadarExpanded]=useState(false);
+  const hpPct = percent(hud.hp,hud.maxHp);
   const radarSize = 136;
   const radarHalf = radarSize / 2;
   const radarScale = (radarHalf - 10) / Math.max(1, hud.arenaRadius);
-
+  const cycleWeapon=()=>{
+    if(loadout.length<2) return;
+    onSelectSlot((loadout.indexOf(hud.weaponId)+1)%loadout.length);
+  };
+  const objective=hud.isFreeRoam ? `Sarang ${hud.nestsDestroyed}/${hud.totalNests}`
+    : hud.bossName ? `Bos · Fase ${hud.bossPhase}` : `Gel. ${hud.wave}/${hud.totalWaves}`;
   return (
-    <div className="sector-hud pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-5">
-      {/* Damage red edge flash */}
-      {hud.damageFlash > 0.02 && (
-        <div
-          className="pointer-events-none fixed inset-0"
-          style={{
-            background: `radial-gradient(circle at center, transparent 48%, rgba(239,68,68,${hud.damageFlash * 0.65}) 100%)`,
-          }}
-        />
-      )}
+    <div className="sector-hud pointer-events-none fixed inset-0 z-20">
+      {hud.damageFlash > 0.02 && <div className="pointer-events-none fixed inset-0" style={{
+        background: `radial-gradient(circle at center, transparent 48%, rgba(239,68,68,${hud.damageFlash*0.65}) 100%)`,
+      }}/>}
+      {hud.hitMarkerTimer > 0 && <div className="pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+        <Crosshair className="h-7 w-7 text-amber-400" style={{opacity:Math.min(1,hud.hitMarkerTimer*7)}}/>
+      </div>}
 
-      {/* Subtle hit marker ring near center */}
-      {hud.hitMarkerTimer > 0 && (
-        <div className="pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-          <Crosshair
-            className="h-7 w-7 text-amber-400"
-            style={{ opacity: Math.min(1, hud.hitMarkerTimer * 7) }}
-          />
-        </div>
-      )}
-
-      {/* Top Row: Objective (Left), Boss/Banner (Center), Radar + Actions (Right) */}
-      <div className="sector-hud-top flex items-start justify-between gap-4">
-        {/* Top-Left: Mission Progress & Zone */}
-        <div
-          className="rounded-lg border border-white/10 px-3.5 py-2.5"
-          style={{ backgroundColor: 'rgba(13, 16, 20, 0.84)' }}
-        >
-          <div className="flex items-center gap-2 text-xs font-medium">
-            <span className="text-amber-400">{missionTitle}</span>
-            <span className="text-zinc-600">·</span>
-            <span className="text-zinc-200">{hud.currentZoneName}</span>
+      <div className="sector-hud-top">
+        <div className="sector-objective" aria-label="Status misi">
+          <div className="sector-objective-title" title={missionTitle+' · '+hud.currentZoneName}>{hud.currentZoneName || missionTitle}</div>
+          <div className="sector-objective-stats font-mono-num">
+            <span title={objective}>{objective}</span><span className="sector-dot">·</span>
+            <span title={hud.kills+' eliminasi'}><Skull size={10}/>{hud.kills}</span>
+            <span className="sector-objective-time">{formatTime(hud.elapsedTime)}</span>
           </div>
-          <div className="mt-1 flex items-center gap-3 text-sm text-zinc-200 font-mono-num">
-            {hud.isFreeRoam ? (
-              <span>
-                Sarang {hud.nestsDestroyed}/{hud.totalNests}
-              </span>
-            ) : hud.bossName ? (
-              <span>Bos · Fase {hud.bossPhase}</span>
-            ) : (
-              <span>
-                Gel. {hud.wave}/{hud.totalWaves}
-              </span>
-            )}
-            <span className="text-zinc-500">·</span>
-            <span>{hud.kills} Eliminasi</span>
-            <span className="text-zinc-500">·</span>
-            <span className="text-amber-300">+{hud.creditsEarned} KR</span>
-          </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-zinc-400 font-mono-num">
-            <span>{formatTime(hud.elapsedTime)}</span>
-            {hud.routeTotal > 0 && (
-              <>
-                <span className="text-zinc-600">·</span>
-                <span className="text-zinc-300">
-                  Pos {hud.routeProgress}/{hud.routeTotal}
-                </span>
-              </>
-            )}
-            {hud.breakablesBroken > 0 && (
-              <>
-                <span className="text-zinc-600">·</span>
-                <span>{hud.breakablesBroken} Peti</span>
-              </>
-            )}
-            {!hud.isFreeRoam && !hud.bossName && (
-              <>
-                <span className="text-zinc-600">·</span>
-                <span>Sisa {hud.enemiesRemaining}</span>
-              </>
-            )}
-            {hud.comboCount >= 3 && (
-              <>
-                <span className="text-zinc-600">·</span>
-                <span className="text-amber-400">Kombo x{hud.comboCount}</span>
-              </>
-            )}
-          </div>
-          {hud.activeWaypointName && (
-            <div className="mt-1.5 border-t border-white/10 pt-1.5 text-xs text-amber-200 font-mono-num">
-              Lintasan: {hud.activeWaypointName} · {hud.activeWaypointDist}m
-            </div>
-          )}
-          {hud.boostTimer > 0.1 && (
-            <div className="mt-1 text-xs font-medium text-yellow-300 font-mono-num">
-              Overdrive Aktif · {hud.boostTimer.toFixed(1)}d
-            </div>
-          )}
+          {hud.activeWaypointName && <div className="sector-waypoint font-mono-num" title={hud.activeWaypointName}>
+            <MapPin size={11}/><span>{hud.activeWaypointName}</span><b>{hud.activeWaypointDist}m</b>
+          </div>}
+          {hud.boostTimer>0.1 && <div className="sector-bonus font-mono-num"><Zap size={11}/> {hud.boostTimer.toFixed(1)}d</div>}
+          {hud.comboCount>=3 && <div className="sector-bonus">x{hud.comboCount} KOMBO</div>}
         </div>
 
-        {/* Top-Center: Boss Bar or Wave Banner */}
-        <div className="flex flex-1 flex-col items-center gap-2 pt-0.5">
-          {hud.bossName && (
-            <div
-              className="w-full max-w-md rounded-lg border border-red-500/40 px-4 py-2.5"
-              style={{ backgroundColor: 'rgba(18, 10, 14, 0.88)' }}
-            >
-              <div className="flex items-baseline justify-between gap-4">
-                <span className="font-display text-sm font-semibold tracking-wide text-red-100">
-                  {hud.bossName}
-                </span>
-                <span className="font-mono-num text-xs text-red-300">
-                  {hud.bossHp} / {hud.bossMaxHp} · Fase {hud.bossPhase}
-                </span>
-              </div>
-              <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-sm bg-black/70">
-                <div
-                  className="h-full bg-gradient-to-r from-red-600 via-rose-500 to-amber-400 transition-[width] duration-100"
-                  style={{ width: `${bossPct}%` }}
-                />
-              </div>
-            </div>
-          )}
-
-          {hud.missionBanner && (
-            <div
-              className="rounded-md border border-amber-400/40 px-5 py-1.5 font-display text-sm font-semibold tracking-wide text-amber-200"
-              style={{ backgroundColor: 'rgba(13, 16, 20, 0.88)' }}
-            >
-              {hud.missionBanner}
-            </div>
-          )}
+        <div className="sector-hud-center">
+          <div className="sector-vitals">
+            <Vitals label="Nyawa" value={hud.hp} max={hud.maxHp} icon={<HeartPulse size={14}/>} styleName={hpPct<30?'sector-hp sector-hp-low':'sector-hp'}/>
+            <Vitals label="Perisai" value={hud.shield} max={hud.maxShield} icon={<Shield size={13}/>} styleName="sector-shield"/>
+          </div>
+          {hud.bossName && <div className="sector-boss">
+            <div className="sector-encounter-label"><span>{hud.bossName}</span><b>F{hud.bossPhase}</b></div>
+            <div className="sector-encounter-bar"><i style={{width:percent(hud.bossHp,hud.bossMaxHp)+'%'}}/></div>
+          </div>}
+          {hud.eliteName && <div className="sector-elite-status" data-testid="elite-status">
+            <div className="sector-encounter-label"><span>{hud.eliteName}</span><b>{Math.max(0,Math.round(hud.eliteHp))}</b></div>
+            <div className="sector-encounter-bar"><i style={{width:percent(hud.eliteHp,hud.eliteMaxHp)+'%'}}/></div>
+          </div>}
+          {hud.missionBanner && <div className="sector-mission-banner">{hud.missionBanner}</div>}
         </div>
 
-        {/* Top-Right: Tactical Radar + Quick Controls */}
-        <div className="flex flex-col items-end gap-2">
-          <div className="pointer-events-auto flex items-center gap-1.5">
+        <div className="sector-hud-right">
+          <div className="sector-quick-buttons pointer-events-auto">
             <button type="button" aria-label="AI" aria-pressed={hud.aiEnabled}
               onClick={onToggleAI} className={'sector-ai-button '+(hud.aiEnabled?'sector-ai-on':'')}
               title="AI: berburu, menghindar, cari suplai. Joystick selalu prioritas.">AI</button>
-            {hud.missionFinishPending && <button type="button" onClick={onConfirmMission}
-              className="sector-ai-button sector-ai-on" aria-label="Selesaikan misi">SELESAI</button>}
-            {hud.isFreeRoam && (
-              <button
-                type="button"
-                onClick={onExtractFreeRoam}
-                className="flex h-9 items-center gap-1.5 rounded-md border border-emerald-500/40 px-3 text-xs font-medium text-emerald-200 transition-colors hover:bg-emerald-500/20 cursor-pointer whitespace-nowrap shrink-0"
-                style={{ backgroundColor: 'rgba(13, 16, 20, 0.85)' }}
-                title="Selesaikan Free Roam & simpan kredit"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Ekstraksi
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onToggleSound}
-              className="flex h-9 w-9 items-center justify-center rounded-md border border-white/10 text-zinc-200 transition-colors hover:bg-white/10 cursor-pointer"
-              style={{ backgroundColor: 'rgba(13, 16, 20, 0.85)' }}
-              aria-label="Suara"
-            >
-              {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4 text-zinc-500" />}
-            </button>
-            <button
-              type="button"
-              onClick={onTogglePause}
-              className="flex h-9 w-9 items-center justify-center rounded-md border border-white/10 text-zinc-200 transition-colors hover:bg-white/10 cursor-pointer"
-              style={{ backgroundColor: 'rgba(13, 16, 20, 0.85)' }}
-              aria-label="Jeda"
-            >
-              <Pause className="h-4 w-4" />
-            </button>
+            <button type="button" onClick={onToggleSound} className="sector-hud-icon" aria-label="Suara" aria-pressed={soundEnabled}
+              title="Suara">{soundEnabled?<Volume2 size={15}/>:<VolumeX size={15}/>}</button>
+            <button type="button" onClick={onTogglePause} className="sector-hud-icon" aria-label="Jeda" title="Jeda"><Pause size={15}/></button>
           </div>
-
-          {hud.aiEnabled && <div className="sector-ai-status" data-testid="ai-status">{hud.aiStatus} · MED {hud.fieldAid}</div>}
-          {hud.eliteName && <div className="sector-elite-status" data-testid="elite-status">
-            <strong>{hud.eliteName}</strong>
-            <span>{Math.max(0,Math.round(hud.eliteHp))}/{hud.eliteMaxHp}</span>
-            <div className="sector-elite-bar"><i style={{width:`${Math.max(0,Math.min(1,hud.eliteHp/Math.max(1,hud.eliteMaxHp)))*100}%`}}/></div>
-          </div>}
-          <div
-            className="sector-radar relative overflow-hidden rounded-full border border-white/15"
-            style={{
-              width: radarSize,
-              height: radarSize,
-              backgroundColor: 'rgba(10, 14, 18, 0.84)',
-            }}
-          >
-            <svg width={radarSize} height={radarSize} className="block">
+          <button type="button" className={`sector-radar pointer-events-auto ${radarExpanded?'sector-radar-expanded':''}`}
+            onClick={()=>setRadarExpanded(v=>!v)} aria-label={radarExpanded?'Perkecil peta radar':'Perbesar peta radar'}
+            aria-expanded={radarExpanded} title="Ketuk untuk perbesar/perkecil radar">
+            <svg viewBox={`0 0 ${radarSize} ${radarSize}`} width="100%" height="100%" className="block" aria-hidden="true">
               <circle cx={radarHalf} cy={radarHalf} r={radarHalf - 4} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="1" />
               <circle cx={radarHalf} cy={radarHalf} r={(radarHalf - 4) * 0.55} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
 
@@ -337,138 +243,40 @@ export function GameHud({
                 fill="#f8fafc"
               />
             </svg>
-          </div>
+          </button>
+          {hud.aiEnabled && <div className="sector-ai-status" data-testid="ai-status" title={hud.aiStatus+' · Medkit '+hud.fieldAid}>{hud.aiStatus}<span> · ♥{hud.fieldAid}</span></div>}
+          {hud.missionFinishPending && <button type="button" onClick={onConfirmMission} className="sector-finish-button pointer-events-auto">SELESAI</button>}
+          {hud.isFreeRoam && <button type="button" onClick={onExtractFreeRoam} className="sector-finish-button pointer-events-auto"
+            aria-label="Ekstraksi" title="Selesaikan Free Roam & simpan kredit"><LogOut size={12}/> Ekstraksi</button>}
         </div>
       </div>
 
-      {/* Bottom Row: Vitals (Left), Weapon & Loadout (Right) */}
-      <div className="sector-hud-bottom flex items-end justify-between gap-4">
-        {/* Bottom-Left: Health, Shield, Tactical Tools */}
-        <div
-          className="sector-vitals w-72 rounded-lg border border-white/10 p-3"
-          style={{ backgroundColor: 'rgba(13, 16, 20, 0.85)' }}
-        >
-          <div className="flex items-baseline justify-between text-xs">
-            <span className="font-medium text-zinc-300">Nyawa</span>
-            <span className="font-mono-num text-sm font-semibold text-zinc-100">
-              {hud.hp} / {hud.maxHp}
-            </span>
-          </div>
-          <div className="mt-1 h-2.5 w-full overflow-hidden rounded-sm bg-black/60">
-            <div
-              className={`h-full transition-[width] duration-100 ${
-                hpPct < 30 ? 'bg-red-500' : hpPct < 60 ? 'bg-amber-500' : 'bg-emerald-500'
-              }`}
-              style={{ width: `${hpPct}%` }}
-            />
-          </div>
-
-          <div className="mt-2 flex items-baseline justify-between text-xs">
-            <span className="flex items-center gap-1 text-zinc-300">
-              <Shield className="h-3 w-3 text-sky-400" />
-              Perisai
-            </span>
-            <span className="font-mono-num text-xs text-sky-300">
-              {hud.shield} / {hud.maxShield}
-            </span>
-          </div>
-          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-sm bg-black/60">
-            <div
-              className="h-full bg-sky-400 transition-[width] duration-100"
-              style={{ width: `${shieldPct}%` }}
-            />
-          </div>
-
-          <div className="pointer-events-auto mt-3 flex items-center gap-2 border-t border-white/10 pt-2.5 text-xs">
-            <button
-              type="button"
-              onClick={onThrowGrenade}
-              className="flex flex-1 items-center justify-between rounded-md border border-white/10 px-2.5 py-1.5 text-zinc-200 hover:bg-white/10 cursor-pointer"
-              title="Lempar Granat (G / Klik Kanan)"
-            >
-              <span>Granat</span>
-              <span className="font-mono-num font-semibold text-amber-300">
-                {hud.grenades}/{hud.maxGrenades}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={onToggleFlashlight}
-              className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 cursor-pointer transition-colors ${
-                hud.flashlightOn
-                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
-                  : 'border-white/10 text-zinc-400 hover:bg-white/10'
-              }`}
-              title="Senter Taktis (F)"
-            >
-              <Flashlight className="h-3.5 w-3.5" />
-              <span className="font-mono-num">F</span>
-            </button>
-            <div className="rounded-md border border-white/10 px-2.5 py-1.5 font-mono-num text-zinc-300">
-              {hud.dashCooldown <= 0.05 ? 'Dash Siap' : `${hud.dashCooldown.toFixed(1)}d`}
-            </div>
-          </div>
+      <div className="sector-hud-bottom">
+        <div className="sector-tactical-tools pointer-events-auto">
+          <button type="button" className="sector-hud-icon sector-grenade" onClick={onThrowGrenade}
+            aria-label={`Granat ${hud.grenades}/${hud.maxGrenades}`} title="Granat (G / Klik Kanan)"
+            disabled={hud.grenades<=0 || hud.grenadeCooldown>0.05}>
+            <Bomb size={16}/><b className="font-mono-num">{hud.grenades}</b>
+          </button>
+          <button type="button" className={`sector-hud-icon ${hud.flashlightOn?'sector-tool-on':''}`}
+            aria-label="Senter" aria-pressed={hud.flashlightOn} onClick={onToggleFlashlight} title="Senter (F)"><Flashlight size={16}/></button>
         </div>
-
-        {/* Bottom-Right: Weapon Readout & Loadout Slots */}
-        <div
-          className="sector-weapon flex flex-col items-end gap-2 rounded-lg border border-white/10 p-3"
-          style={{ backgroundColor: 'rgba(13, 16, 20, 0.85)' }}
-        >
-          <div className="flex items-baseline gap-4">
-            <div className="text-right">
-              <div className="font-display text-sm font-semibold text-zinc-100">
-                {activeWeapon.name}
-              </div>
-              <div className="text-xs text-zinc-400">{activeWeapon.category}</div>
-            </div>
-            <div className="font-mono-num text-right">
-              <span className="text-3xl font-semibold leading-none text-amber-400">
-                {hud.ammo}
-              </span>
-              <span className="ml-1 text-sm text-zinc-400">/ {hud.maxAmmo}</span>
+        <button type="button" className={`sector-weapon pointer-events-auto ${hud.weaponId==='plasma'?'sector-weapon-plasma':''}`}
+          onClick={cycleWeapon} aria-label={`${activeWeapon.name}, ${hud.ammo} dari ${hud.maxAmmo}. Ketuk untuk ganti senjata`}
+          title={loadout.length>1?activeWeapon.name+' — ketuk untuk ganti senjata':activeWeapon.name}
+          style={{'--weapon-accent':activeWeapon.accentColor} as CSSProperties}>
+          <div className="sector-weapon-head">
+            <WeaponSilhouette weapon={hud.weaponId}/>
+            <div className="sector-ammo-number font-mono-num">
+              {hud.reloading && <RotateCcw size={10} className="sector-reload-spin"/>}
+              <b>{hud.ammo}</b><span>/{hud.maxAmmo}</span>
             </div>
           </div>
-
-          {hud.reloading && (
-            <div className="w-full">
-              <div className="mb-1 flex justify-between text-[11px] text-amber-300">
-                <span>Mengisi ulang...</span>
-                <span className="font-mono-num">{Math.round(hud.reloadProgress * 100)}%</span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-sm bg-black/60">
-                <div
-                  className="h-full bg-amber-400"
-                  style={{ width: `${Math.round(hud.reloadProgress * 100)}%` }}
-                />
-              </div>
-            </div>
-          )}
-
-          {loadout.length > 0 && (
-            <div className="pointer-events-auto flex items-center gap-1.5 border-t border-white/10 pt-2">
-              {loadout.map((wId, idx) => {
-                const w = getWeapon(wId);
-                const active = wId === hud.weaponId;
-                return (
-                  <button
-                    key={wId}
-                    type="button"
-                    onClick={() => onSelectSlot(idx)}
-                    className={`rounded-md border px-2.5 py-1 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
-                        : 'border-white/10 bg-white/5 text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    <span className="mr-1 font-mono-num text-[11px] opacity-70">{idx + 1}</span>
-                    {w.shortName}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+          <Magazine hud={hud}/>
+          {loadout.length>1 && <span className="sector-weapon-slots" aria-hidden="true">
+            {loadout.map(w=><i key={w} className={w===hud.weaponId?'active':''}/>)}
+          </span>}
+        </button>
       </div>
     </div>
   );
