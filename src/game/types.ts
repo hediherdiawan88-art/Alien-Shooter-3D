@@ -1,0 +1,215 @@
+export type GameScreen =
+  | 'menu'
+  | 'missions'
+  | 'armory'
+  | 'playing'
+  | 'paused'
+  | 'victory'
+  | 'defeat';
+
+export type ArmoryTab = 'operative' | 'weapons' | 'armor';
+
+export type WeaponId = 'rifle' | 'shotgun' | 'smg' | 'plasma' | 'minigun';
+export type OperativeId = 'vanguard' | 'specter' | 'juggernaut';
+export type ArmorUpgradeId = 'plating' | 'shield' | 'servos' | 'ordnance';
+export type EnemyKind = 'crawler' | 'stalker' | 'spitter' | 'brute' | 'boss';
+export type MissionType = 'campaign' | 'boss' | 'freeroam';
+export type BiomeId = 'outpost' | 'refinery' | 'canyon' | 'volcanic' | 'wasteland';
+
+export interface OperativeDef {
+  id: OperativeId;
+  name: string;
+  callsign: string;
+  role: string;
+  description: string;
+  unlockCost: number;
+  baseHp: number;
+  baseShield: number;
+  baseSpeed: number;
+  critBonus: number;
+  armorDamageReduction: number;
+  shieldRegenRate: number;
+  colors: {
+    primary: string;
+    secondary: string;
+    visor: string;
+    accent: string;
+  };
+  stats: {
+    hpLabel: number; // 0-100 display bar
+    speedLabel: number;
+    shieldLabel: number;
+    critLabel: number;
+  };
+}
+
+export interface WeaponDef {
+  id: WeaponId;
+  name: string;
+  shortName: string;
+  category: string;
+  description: string;
+  unlockCost: number;
+  baseDamage: number;
+  fireRate: number; // shots per second
+  magSize: number;
+  reloadTime: number; // seconds
+  pellets: number;
+  spread: number; // radians
+  projectileSpeed: number;
+  range: number;
+  pierce: number;
+  splashRadius: number;
+  muzzleColor: string;
+  tracerColor: string;
+  accentColor: string;
+  knockback: number;
+  upgradeBaseCost: number;
+  weightFactor: number; // move speed multiplier while equipped
+}
+
+export interface ArmorUpgradeDef {
+  id: ArmorUpgradeId;
+  name: string;
+  description: string;
+  effectLabel: (level: number) => string;
+  maxLevel: number;
+  baseCost: number;
+  costMultiplier: number;
+}
+
+export interface WaveDef {
+  counts: Partial<Record<Exclude<EnemyKind, 'boss'>, number>>;
+  spawnInterval: number;
+  hasBoss?: boolean;
+}
+
+export interface BiomePalette {
+  skyTop: string;
+  skyHorizon: string;
+  fogColor: string;
+  fogDensity: number;
+  groundBase: string;
+  groundSecondary: string;
+  groundAccent: string;
+  rockColor: string;
+  sunColor: string;
+  sunIntensity: number;
+  sunPosition: [number, number, number];
+  hemiSky: string;
+  hemiGround: string;
+  hemiIntensity: number;
+  rimColor: string;
+  rimIntensity: number;
+  beaconColor: string;
+  ambientDustColor: string;
+  exposure: number;
+  emissiveFloorColor?: string;
+}
+
+export interface MissionDef {
+  id: string;
+  number: string;
+  title: string;
+  subtitle: string;
+  type: MissionType;
+  biome: BiomeId;
+  difficulty: 'Normal' | 'Berat' | 'Ekstrem' | 'Bebas';
+  description: string;
+  objective: string;
+  rewardCredits: number;
+  arenaRadius: number;
+  terrainHeightAmp: number;
+  waves: WaveDef[];
+  nestCount?: number;
+  palette: BiomePalette;
+}
+
+export interface WeaponUpgradeState {
+  damage: number; // 1..5
+  fireRate: number; // 1..5
+  mag: number; // 1..5
+}
+
+export interface SaveData {
+  credits: number;
+  totalKills: number;
+  bestScore: number;
+  selectedOperative: OperativeId;
+  unlockedOperatives: OperativeId[];
+  selectedWeapon: WeaponId;
+  unlockedWeapons: WeaponId[];
+  loadout: WeaponId[]; // up to 4 equipped weapons for instant switching
+  weaponUpgrades: Record<WeaponId, WeaponUpgradeState>;
+  armorUpgrades: Record<ArmorUpgradeId, number>;
+  completedMissions: string[];
+  soundEnabled: boolean;
+  musicEnabled: boolean;
+  flashlightDefault: boolean;
+}
+
+export interface ComputedWeaponStats {
+  damage: number;
+  fireRate: number;
+  magSize: number;
+  reloadTime: number;
+  pellets: number;
+  spread: number;
+  projectileSpeed: number;
+  range: number;
+  pierce: number;
+  splashRadius: number;
+}
+
+export interface HudSnapshot {
+  hp: number;
+  maxHp: number;
+  shield: number;
+  maxShield: number;
+  weaponId: WeaponId;
+  ammo: number;
+  maxAmmo: number;
+  reloading: boolean;
+  reloadProgress: number;
+  grenades: number;
+  maxGrenades: number;
+  grenadeCooldown: number;
+  dashCooldown: number;
+  flashlightOn: boolean;
+  score: number;
+  creditsEarned: number;
+  kills: number;
+  wave: number;
+  totalWaves: number;
+  enemiesRemaining: number;
+  nestsDestroyed: number;
+  totalNests: number;
+  bossName: string | null;
+  bossHp: number;
+  bossMaxHp: number;
+  bossPhase: number;
+  elapsedTime: number;
+  hitMarkerTimer: number;
+  damageFlash: number;
+  missionBanner: string | null;
+  isFreeRoam: boolean;
+  comboCount: number;
+  minimapPlayer: { x: number; z: number; yaw: number };
+  minimapEnemies: Array<{ x: number; z: number; kind: EnemyKind }>;
+  minimapNests: Array<{ x: number; z: number; alive: boolean }>;
+  minimapPickups: Array<{ x: number; z: number; type: string }>;
+  arenaRadius: number;
+}
+
+export interface MissionResult {
+  missionId: string;
+  missionTitle: string;
+  victory: boolean;
+  kills: number;
+  score: number;
+  creditsEarned: number;
+  rewardBonus: number;
+  elapsedTime: number;
+  isFreeRoam: boolean;
+  nestsDestroyed: number;
+}

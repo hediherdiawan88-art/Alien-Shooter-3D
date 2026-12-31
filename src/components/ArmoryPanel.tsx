@@ -1,0 +1,363 @@
+import { ArrowLeft, Check, Lock, Shield, User, Wrench } from 'lucide-react';
+import { ARMOR_UPGRADES, OPERATIVES, WEAPONS } from '../game/data';
+import {
+  computeWeaponStats,
+  getArmorUpgradeCost,
+  getWeaponUpgradeCost,
+} from '../game/storage';
+import type {
+  ArmorUpgradeId,
+  ArmoryTab,
+  OperativeId,
+  SaveData,
+  WeaponId,
+} from '../game/types';
+
+interface ArmoryPanelProps {
+  save: SaveData;
+  activeTab: ArmoryTab;
+  onChangeTab: (tab: ArmoryTab) => void;
+  onSelectOperative: (id: OperativeId) => void;
+  onBuyOperative: (id: OperativeId) => void;
+  onSelectWeapon: (id: WeaponId) => void;
+  onBuyWeapon: (id: WeaponId) => void;
+  onToggleLoadout: (id: WeaponId) => void;
+  onUpgradeWeapon: (id: WeaponId, stat: 'damage' | 'fireRate' | 'mag') => void;
+  onUpgradeArmor: (id: ArmorUpgradeId) => void;
+  onBack: () => void;
+}
+
+export function ArmoryPanel({
+  save,
+  activeTab,
+  onChangeTab,
+  onSelectOperative,
+  onBuyOperative,
+  onSelectWeapon,
+  onBuyWeapon,
+  onToggleLoadout,
+  onUpgradeWeapon,
+  onUpgradeArmor,
+  onBack,
+}: ArmoryPanelProps) {
+  const renderStatBar = (label: string, value: number, accent = 'bg-amber-400') => (
+    <div>
+      <div className="flex justify-between text-xs text-zinc-400">
+        <span>{label}</span>
+        <span className="font-mono-num text-zinc-200">{value}</span>
+      </div>
+      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-sm bg-black/50">
+        <div className={`h-full ${accent}`} style={{ width: `${Math.min(100, value)}%` }} />
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-30 flex items-stretch justify-end p-4 sm:p-6">
+      {/* Left side stays open so user sees live 3D operative & weapon rotating */}
+      <div className="pointer-events-auto flex w-full max-w-xl flex-col overflow-hidden rounded-xl border border-white/15" style={{ backgroundColor: 'rgba(13, 16, 20, 0.94)' }}>
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onBack}
+              className="flex h-9 w-9 items-center justify-center rounded-md border border-white/15 text-zinc-200 hover:bg-white/10 cursor-pointer"
+              aria-label="Kembali"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <div>
+              <h2 className="font-display text-xl font-bold text-zinc-100">
+                Gudang Senjata &amp; Armor
+              </h2>
+              <p className="text-xs text-zinc-400">Pratinjau 3D langsung di sisi kiri</p>
+            </div>
+          </div>
+          <div className="text-right font-mono-num">
+            <div className="text-[11px] text-zinc-400">Kredit</div>
+            <div className="text-lg font-semibold text-amber-400">{save.credits} KR</div>
+          </div>
+        </div>
+
+        {/* Segmented tabs */}
+        <div className="flex items-center gap-1 border-b border-white/10 px-5 py-2.5">
+          {(
+            [
+              { id: 'operative', label: 'Karakter', Icon: User },
+              { id: 'weapons', label: 'Senjata', Icon: Wrench },
+              { id: 'armor', label: 'Upgrade Armor', Icon: Shield },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onChangeTab(id)}
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-amber-500 text-zinc-950'
+                    : 'bg-white/5 text-zinc-300 hover:bg-white/10'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Scrollable body */}
+        <div className="tactical-scroll flex-1 overflow-y-auto p-5">
+          {activeTab === 'operative' && (
+            <div className="flex flex-col gap-3">
+              {OPERATIVES.map((op) => {
+                const unlocked = save.unlockedOperatives.includes(op.id);
+                const selected = save.selectedOperative === op.id;
+                const canBuy = save.credits >= op.unlockCost;
+                return (
+                  <div
+                    key={op.id}
+                    className={`rounded-lg border p-4 ${
+                      selected
+                        ? 'border-amber-400/70 bg-amber-500/10'
+                        : 'border-white/10 bg-white/[0.03]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="text-xs text-zinc-400">
+                          {op.callsign} · {op.role}
+                        </div>
+                        <h3 className="mt-0.5 font-display text-lg font-semibold text-zinc-100">
+                          {op.name}
+                        </h3>
+                      </div>
+                      {unlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectOperative(op.id)}
+                          className={`rounded-md px-3.5 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+                            selected
+                              ? 'bg-amber-500 text-zinc-950'
+                              : 'border border-white/15 bg-white/5 text-zinc-100 hover:bg-white/10'
+                          }`}
+                        >
+                          {selected ? 'Dipakai' : 'Pilih'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canBuy}
+                          onClick={() => onBuyOperative(op.id)}
+                          className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                            canBuy
+                              ? 'bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer'
+                              : 'bg-white/10 text-zinc-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <Lock className="h-3 w-3" />
+                          <span className="font-mono-num">{op.unlockCost} KR</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <p className="mt-2 text-xs text-zinc-300">{op.description}</p>
+
+                    <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
+                      {renderStatBar('Nyawa', op.stats.hpLabel, 'bg-emerald-400')}
+                      {renderStatBar('Kecepatan', op.stats.speedLabel, 'bg-amber-400')}
+                      {renderStatBar('Perisai', op.stats.shieldLabel, 'bg-sky-400')}
+                      {renderStatBar('Kritis', op.stats.critLabel, 'bg-rose-400')}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {activeTab === 'weapons' && (
+            <div className="flex flex-col gap-3">
+              <div className="mb-1 text-xs text-zinc-400">
+                Loadout aktif ({save.loadout.length}/4): tekan 1–4 atau scroll mouse saat bertempur.
+              </div>
+              {WEAPONS.map((w) => {
+                const unlocked = save.unlockedWeapons.includes(w.id);
+                const selected = save.selectedWeapon === w.id;
+                const inLoadout = save.loadout.includes(w.id);
+                const stats = computeWeaponStats(save, w.id);
+                const up = save.weaponUpgrades[w.id] ?? { damage: 1, fireRate: 1, mag: 1 };
+                const canBuy = save.credits >= w.unlockCost;
+
+                return (
+                  <div
+                    key={w.id}
+                    className={`rounded-lg border p-4 ${
+                      selected
+                        ? 'border-amber-400/70 bg-amber-500/10'
+                        : 'border-white/10 bg-white/[0.03]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs text-zinc-400">{w.category}</div>
+                        <h3 className="mt-0.5 font-display text-base font-semibold text-zinc-100">
+                          {w.name}
+                        </h3>
+                      </div>
+
+                      {unlocked ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onToggleLoadout(w.id)}
+                            className={`flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap ${
+                              inLoadout
+                                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                                : 'border-white/15 bg-white/5 text-zinc-300 hover:bg-white/10'
+                            }`}
+                          >
+                            {inLoadout && <Check className="h-3 w-3" />}
+                            {inLoadout ? 'Slot' : '+ Slot'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSelectWeapon(w.id)}
+                            className={`rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                              selected
+                                ? 'bg-amber-500 text-zinc-950'
+                                : 'border border-white/15 bg-white/5 text-zinc-100 hover:bg-white/10'
+                            }`}
+                          >
+                            {selected ? 'Utama' : 'Lihat'}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canBuy}
+                          onClick={() => onBuyWeapon(w.id)}
+                          className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
+                            canBuy
+                              ? 'bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer'
+                              : 'bg-white/10 text-zinc-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <Lock className="h-3 w-3" />
+                          <span className="font-mono-num">{w.unlockCost} KR</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <p className="mt-1.5 text-xs text-zinc-300">{w.description}</p>
+
+                    <div className="mt-2.5 flex items-center gap-3 font-mono-num text-xs text-zinc-400">
+                      <span>DMG {stats.damage}{stats.pellets > 1 ? `×${stats.pellets}` : ''}</span>
+                      <span className="text-zinc-600">·</span>
+                      <span>ROF {stats.fireRate}/d</span>
+                      <span className="text-zinc-600">·</span>
+                      <span>MAG {stats.magSize}</span>
+                    </div>
+
+                    {unlocked && (
+                      <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/10 pt-3">
+                        {(
+                          [
+                            { key: 'damage', label: 'Kerusakan', lvl: up.damage },
+                            { key: 'fireRate', label: 'Laju Tembak', lvl: up.fireRate },
+                            { key: 'mag', label: 'Magasin', lvl: up.mag },
+                          ] as const
+                        ).map((item) => {
+                          const cost = getWeaponUpgradeCost(w.id, item.lvl);
+                          const maxed = item.lvl >= 5;
+                          const affordable = save.credits >= cost && !maxed;
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              disabled={!affordable}
+                              onClick={() => onUpgradeWeapon(w.id, item.key)}
+                              className={`flex flex-col items-start rounded-md border px-2.5 py-2 text-left transition-colors ${
+                                maxed
+                                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 cursor-default'
+                                  : affordable
+                                  ? 'border-amber-400/40 bg-amber-500/10 text-zinc-100 hover:bg-amber-500/20 cursor-pointer'
+                                  : 'border-white/10 bg-white/[0.02] text-zinc-500 cursor-not-allowed'
+                              }`}
+                            >
+                              <span className="text-[11px]">{item.label}</span>
+                              <span className="mt-0.5 font-mono-num text-xs font-semibold">
+                                Lv {item.lvl}/5
+                              </span>
+                              <span className="font-mono-num text-[11px] text-amber-300">
+                                {maxed ? 'Maks' : `${cost} KR`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {activeTab === 'armor' && (
+            <div className="flex flex-col gap-3">
+              {ARMOR_UPGRADES.map((up) => {
+                const lvl = save.armorUpgrades[up.id] ?? 1;
+                const maxed = lvl >= up.maxLevel;
+                const cost = getArmorUpgradeCost(up.id, lvl);
+                const affordable = save.credits >= cost && !maxed;
+                return (
+                  <div
+                    key={up.id}
+                    className="rounded-lg border border-white/10 bg-white/[0.03] p-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-display text-base font-semibold text-zinc-100">
+                          {up.name}
+                        </h3>
+                        <p className="mt-1 text-xs text-zinc-300">{up.description}</p>
+                        <div className="mt-2 font-mono-num text-xs text-amber-300">
+                          {up.effectLabel(lvl)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!affordable}
+                        onClick={() => onUpgradeArmor(up.id)}
+                        className={`rounded-md px-3.5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                          maxed
+                            ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 cursor-default'
+                            : affordable
+                            ? 'bg-amber-500 text-zinc-950 hover:bg-amber-400 cursor-pointer'
+                            : 'bg-white/10 text-zinc-500 cursor-not-allowed'
+                        }`}
+                      >
+                        <span className="font-mono-num">{maxed ? 'Maks' : `${cost} KR`}</span>
+                      </button>
+                    </div>
+                    <div className="mt-3 flex gap-1.5">
+                      {Array.from({ length: up.maxLevel }).map((_, idx) => (
+                        <div
+                          key={idx}
+                          className={`h-1.5 flex-1 rounded-sm ${
+                            idx < lvl ? 'bg-amber-400' : 'bg-white/10'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

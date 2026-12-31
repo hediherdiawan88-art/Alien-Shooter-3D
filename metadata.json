@@ -1,0 +1,6 @@
+{
+  "name": "Sector Zero: Alien Shooter 3D",
+  "description": "Game shooter 3D top-down bergaya Alien Shooter dengan pencahayaan realistis, berbagai misi kampanye, pertarungan bos Matriarch Leviathan, mode Free Roam, serta sistem pemilihan karakter, senjata, dan upgrade armor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
