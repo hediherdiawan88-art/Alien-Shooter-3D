@@ -1,4 +1,4 @@
-# Sector Zero – Alien Shooter 3D: Survivor AI (test 0.1)
+# Sector Zero – Alien Shooter 3D: Survivor AI – Cinematic Edition (test 0.2.0)
 Original user project: [Alien-Shooter-3D](https://github.com/hediherdiawan88-art/Alien-Shooter-3D). The Survivor AI branch preserves the existing campaign, boss, armory, Free Roam and local saves.
 
 - One **AI** toggle. Automatic game-only alien combat, exploration, evade, supply search, two finite emergency medkits per mission and ordinary shield recovery. Joystick movement (even when held at center) or keyboard overrides autonomous movement; manual aim overrides auto fire. No mission/final boss is selected as an AI destination. Campaign completion is explicitly confirmed if AI is active.
@@ -10,10 +10,16 @@ Original user project: [Alien-Shooter-3D](https://github.com/hediherdiawan88-art
 ```bash
 bun install --frozen-lockfile
 bun run lint
-node --import tsx --test tests/survivorAi.test.ts
+node --import tsx --test tests/*.test.ts
 bun run build
 bun run dev
 ```
 The locked Bun install is used because npm peer resolution may conflict with Vite's optional esbuild peer. Production build is `dist/`.
 
 For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Java JDK, then set ANDROID_JAR, ANDROID_BUILD_TOOLS, SECTOR_KEYSTORE (alias sectorzero). Run `bash android-offline/build.sh` after building dist. Password may be entered by apksigner or provided locally via SECTOR_KS_PASS. Never commit signing keys or passwords. Output in android-out (gitignored).
+
+### Cinematic audio update (0.2.0)
+- Recorded CC0 shot sounds (four profiles), sci-fi plasma and explosion effects, metallic/wood/creature impacts and reload.
+- Audio bank loads locally and decodes once; gain limiting, voice cap, variation, and impact distance/panning keep overlapping auto-fire sounds controlled. See [audio attribution](AUDIO-ASSETS.md).
+- Same package and stable test signing key, version code 2; update without deleting the existing app. Android physical device verification is still required.
+- Authored vehicle props replace the old primitive models while preserving existing world generation and collision layout. See [vehicle asset credits](VEHICLE-ASSETS.md).

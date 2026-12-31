@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getWeapon } from './data';
+import { readyVehicle, upgradeVehicleWhenReady } from './vehicleAssets';
 import type { BreakableKind, EnemyKind, OperativeDef, WeaponId } from './types';
 
 export interface OperativeRig {
@@ -982,6 +983,14 @@ export function buildWreckedVehicleProp(
   variant: number
 ): THREE.Group {
   const group = new THREE.Group();
+  group.rotation.z = ((variant % 3) - 1) * 0.08;
+  group.rotation.x = (variant % 2 === 0 ? 1 : -1) * 0.04;
+  const artist = readyVehicle(kind, variant);
+  if (artist) {
+    group.add(artist);
+    return group;
+  }
+  // Only a loading/error fallback: actual artist GLB is swapped in after decoding.
   const paintPalette = ['#7c2d12', '#3f3f46', '#1e3a5f', '#4a4e3b'];
   const paintMat = new THREE.MeshStandardMaterial({
     color: paintPalette[variant % paintPalette.length],
@@ -1066,9 +1075,7 @@ export function buildWreckedVehicleProp(
     }
   }
 
-  // Slight dramatic tilt on wrecked hulls
-  group.rotation.z = ((variant % 3) - 1) * 0.08;
-  group.rotation.x = (variant % 2 === 0 ? 1 : -1) * 0.04;
+  upgradeVehicleWhenReady(group, kind, variant);
   return group;
 }
 

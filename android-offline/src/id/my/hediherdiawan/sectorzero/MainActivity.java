@@ -60,6 +60,8 @@ public final class MainActivity extends Activity {
         if(p.endsWith(".html"))return "text/html";
         if(p.endsWith(".js")||p.endsWith(".mjs"))return "application/javascript";
         if(p.endsWith(".css"))return "text/css";
+        if(p.endsWith(".mp3"))return "audio/mpeg";
+        if(p.endsWith(".ogg"))return "audio/ogg";
         if(p.endsWith(".wasm"))return "application/wasm";
         if(p.endsWith(".glb"))return "model/gltf-binary";
         if(p.endsWith(".json")||p.endsWith(".gltf"))return "application/json";

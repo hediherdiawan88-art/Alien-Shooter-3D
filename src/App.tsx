@@ -414,8 +414,18 @@ export default function App() {
               <span><strong className="text-zinc-200">F</strong> Senter</span>
               <span><strong className="text-zinc-200">1–4</strong> Ganti Senjata</span>
             </div>
-            <div className="font-mono-num text-zinc-500">
-              Rekor Skor {save.bestScore.toLocaleString('id-ID')}
+            <div className="flex items-center gap-3">
+              <details className="pointer-events-auto relative">
+                <summary className="cursor-pointer text-zinc-400 hover:text-zinc-200">Kredit aset</summary>
+                <div className="absolute bottom-6 right-0 z-20 w-72 rounded-md border border-white/15 bg-zinc-950 p-3 leading-relaxed text-zinc-200 shadow-xl sm:w-80">
+                  <strong>Kendaraan 3D</strong>
+                  <p className="mt-1">Car, Broken Car, Pickup Truck, Truck oleh Quaternius: CC0 1.0.</p>
+                  <p className="mt-1">Bus oleh Poly by Google, CC BY 3.0, via Poly Pizza. Model diskalakan dan warna/material diredupkan untuk game.</p>
+                  <p className="mt-2 break-all text-amber-300">https://poly.pizza/m/4CPpvEmrMoF</p>
+                  <p className="break-all text-amber-300">https://creativecommons.org/licenses/by/3.0/</p>
+                </div>
+              </details>
+              <span className="font-mono-num text-zinc-500">Rekor Skor {save.bestScore.toLocaleString('id-ID')}</span>
             </div>
           </div>
         </div>

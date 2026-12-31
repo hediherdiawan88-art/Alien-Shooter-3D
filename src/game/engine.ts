@@ -1793,13 +1793,13 @@ export class SectorZeroEngine {
         ? '#38bdf8'
         : '#fbbf24';
     this.spawnParticles(br.x, gy, br.z, chipColor, 4, 5, 0.22);
+    this.audio.playImpact(br.kind === 'wood_crate' ? 'wood' : br.kind === 'bio_pod' ? 'creature' : 'metal', br.hp <= 0, Math.hypot(br.x-this.playerX, br.z-this.playerZ), (br.x-this.playerX)/20);
 
     if (br.hp <= 0) {
       br.alive = false;
       this.entityGroup.remove(br.mesh);
       this.breakablesBroken += 1;
       this.score += 65;
-      this.audio.playHit(true);
       this.spawnParticles(br.x, gy, br.z, chipColor, 12, 8, 0.42);
 
       // Randomized loot drop table!
@@ -1888,10 +1888,10 @@ export class SectorZeroEngine {
     this.spawnParticles(enemy.x, this.groundHeightAt(enemy.x, enemy.z) + 1.0, enemy.z, bloodColor, 4, 6, 0.25);
 
     if (enemy.hp <= 0) {
-      this.audio.playHit(true);
+      this.audio.playHit(true, Math.hypot(enemy.x-this.playerX,enemy.z-this.playerZ), (enemy.x-this.playerX)/20);
       this.killEnemy(enemy);
     } else {
-      this.audio.playHit(false);
+      this.audio.playHit(false, Math.hypot(enemy.x-this.playerX,enemy.z-this.playerZ), (enemy.x-this.playerX)/20);
     }
   }
 
@@ -2704,6 +2704,8 @@ export class SectorZeroEngine {
           if (Math.hypot(b.x - obs.x, b.z - obs.z) < obs.radius + 0.15) {
             this.spawnParticles(b.x, b.y, b.z, b.color, 3, 4, 0.18);
             if (!b.fromEnemy) {
+              const isNest = this.nests.some(n => n.alive && Math.hypot(n.x-obs.x,n.z-obs.z)<0.4);
+              this.audio.playImpact(isNest ? 'creature' : 'metal', false, Math.hypot(b.x-this.playerX,b.z-this.playerZ), (b.x-this.playerX)/20);
               // Check if obstacle is actually an alien nest
               for (const nest of this.nests) {
                 if (nest.alive && Math.hypot(nest.x - obs.x, nest.z - obs.z) < 0.4) {
@@ -2736,6 +2738,7 @@ export class SectorZeroEngine {
           if (!bar.alive) continue;
           if (Math.hypot(b.x - bar.x, b.z - bar.z) < bar.radius + 0.3) {
             bar.hp -= b.damage;
+            this.audio.playImpact('metal', bar.hp<=0, Math.hypot(b.x-this.playerX,b.z-this.playerZ), (b.x-this.playerX)/20);
             this.spawnParticles(b.x, b.y, b.z, '#ffae42', 4, 5, 0.2);
             if (bar.hp <= 0) this.detonateBarrel(bar);
             remove = true;

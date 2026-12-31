@@ -1,5 +1,15 @@
 import type { WeaponId } from './types';
 
+export const COMBAT_SAMPLES = [
+  'rifle.mp3', 'shotgun.mp3', 'smg.mp3', 'minigun.mp3',
+  'plasma.ogg', 'explosion.ogg', 'reload.ogg', 'creature-heavy.ogg',
+  ...(['metal','creature','wood'] as const).flatMap(kind => [0,1,2].map(i => `${kind}-${i}.ogg`)),
+] as const;
+type Surface = 'metal' | 'creature' | 'wood';
+const SHOT_SAMPLES: Record<WeaponId, string> = {
+  rifle:'rifle.mp3', shotgun:'shotgun.mp3', smg:'smg.mp3', minigun:'minigun.mp3', plasma:'plasma.ogg',
+};
+
 export class TacticalAudio {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
@@ -8,10 +18,76 @@ export class TacticalAudio {
   private droneGain: GainNode | null = null;
   private droneOsc: OscillatorNode | null = null;
   private droneOsc2: OscillatorNode | null = null;
-  private lastShootTime = 0;
+  private lastShootTime = -Infinity;
+  private lastImpactTime = -Infinity;
+  private lastExplosionTime = -Infinity;
+  private sampleBank = new Map<string, { buffer: AudioBuffer; level: number }>();
+  private sfxGain: GainNode | null = null;
+  private limiter: DynamicsCompressorNode | null = null;
+  private master: GainNode | null = null;
+  private activeSamples = new Set<AudioBufferSourceNode>();
+  private sampleLoad: Promise<void> | null = null;
+
+  private initMixer(ctx: AudioContext) {
+    this.sfxGain = ctx.createGain();
+    this.sfxGain.gain.value = this.soundEnabled ? 1 : 0;
+    this.limiter = ctx.createDynamicsCompressor();
+    this.limiter.threshold.value = -8;
+    this.limiter.knee.value = 12;
+    this.limiter.ratio.value = 10;
+    this.limiter.attack.value = 0.002;
+    this.limiter.release.value = 0.13;
+    this.master = ctx.createGain();
+    this.master.gain.value = 0.87;
+    this.sfxGain.connect(this.limiter);
+    this.limiter.connect(this.master);
+    this.master.connect(ctx.destination);
+  }
+
+  private loadCombatSamples(ctx: AudioContext) {
+    // Files are tiny, packaged offline; one failed decode never prevents UI or game sounds.
+    this.sampleLoad = Promise.allSettled(COMBAT_SAMPLES.map(async name => {
+      const res = await fetch(`./sfx/${name}`);
+      if (!res.ok) throw new Error(name);
+      const buffer = await ctx.decodeAudioData(await res.arrayBuffer());
+      let peak = 0;
+      for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+        for (const v of buffer.getChannelData(ch)) peak = Math.max(peak, Math.abs(v));
+      }
+      if (this.ctx === ctx && peak > 0.0001) {
+        this.sampleBank.set(name, {buffer, level: Math.min(3, 0.9 / peak)});
+      }
+    })).then(() => {});
+  }
+
+  private sample(name: string, volume: number, rate = 1, pan = 0): boolean {
+    const ctx = this.ctx, loaded = this.sampleBank.get(name);
+    if (!ctx || !this.sfxGain || !loaded || !this.soundEnabled) return false;
+    // Cap simultaneous voices on a phone; oldest tails yield to current events.
+    if (this.activeSamples.size >= 18) {
+      const oldest = this.activeSamples.values().next().value;
+      if (oldest) { oldest.stop(); this.activeSamples.delete(oldest); }
+    }
+    const source = ctx.createBufferSource(), gain = ctx.createGain();
+    const panner = ctx.createStereoPanner();
+    source.buffer = loaded.buffer;
+    source.playbackRate.value = rate;
+    gain.gain.value = loaded.level * volume;
+    panner.pan.value = Math.max(-0.8, Math.min(0.8, pan));
+    source.connect(gain); gain.connect(panner); panner.connect(this.sfxGain);
+    this.activeSamples.add(source);
+    source.onended = () => {
+      this.activeSamples.delete(source); source.disconnect(); gain.disconnect(); panner.disconnect();
+    };
+    source.start();
+    return true;
+  }
+
+  public async combatAudioReady() { await this.sampleLoad; return this.sampleBank.size; }
 
   public setSettings(sound: boolean, music: boolean) {
     this.soundEnabled = sound;
+    if (this.ctx && this.sfxGain) this.sfxGain.gain.setTargetAtTime(sound ? 1 : 0, this.ctx.currentTime, 0.015);
     this.musicEnabled = music;
     if (this.droneGain && this.ctx) {
       this.droneGain.gain.setTargetAtTime(music ? 0.045 : 0, this.ctx.currentTime, 0.2);
@@ -23,6 +99,8 @@ export class TacticalAudio {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
+      this.initMixer(this.ctx);
+      this.loadCombatSamples(this.ctx);
       this.buildNoiseBuffer();
       this.startAmbientDrone();
     }
@@ -58,7 +136,7 @@ export class TacticalAudio {
     osc1.connect(filter);
     osc2.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.master || this.ctx.destination);
     osc1.start();
     osc2.start();
     this.droneOsc = osc1;
@@ -77,6 +155,10 @@ export class TacticalAudio {
     const now = this.ctx.currentTime;
     if (now - this.lastShootTime < 0.035) return;
     this.lastShootTime = now;
+    // Recorded game SFX: distinct transient/tail, randomized pitch to avoid repetition.
+    const volume = weaponId === 'shotgun' ? 0.9 : weaponId === 'minigun' ? 0.72 :
+      weaponId === 'smg' ? 0.63 : weaponId === 'plasma' ? 0.78 : 0.82;
+    if (this.sample(SHOT_SAMPLES[weaponId], volume, 0.94 + Math.random()*0.12)) return;
 
     if (weaponId === 'plasma') {
       const osc = this.ctx.createOscillator();
@@ -87,7 +169,7 @@ export class TacticalAudio {
       gain.gain.setValueAtTime(0.16, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.sfxGain || this.ctx.destination);
       osc.start(now);
       osc.stop(now + 0.19);
       return;
@@ -108,7 +190,7 @@ export class TacticalAudio {
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
         src.connect(filter);
         filter.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.sfxGain || this.ctx.destination);
         src.start(now);
         src.stop(now + 0.26);
       } else if (weaponId === 'minigun') {
@@ -118,7 +200,7 @@ export class TacticalAudio {
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
         src.connect(filter);
         filter.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.sfxGain || this.ctx.destination);
         src.start(now);
         src.stop(now + 0.085);
       } else if (weaponId === 'smg') {
@@ -128,7 +210,7 @@ export class TacticalAudio {
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
         src.connect(filter);
         filter.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.sfxGain || this.ctx.destination);
         src.start(now);
         src.stop(now + 0.075);
       } else {
@@ -139,7 +221,7 @@ export class TacticalAudio {
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
         src.connect(filter);
         filter.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.sfxGain || this.ctx.destination);
         src.start(now);
         src.stop(now + 0.13);
       }
@@ -154,13 +236,14 @@ export class TacticalAudio {
     tGain.gain.setValueAtTime(weaponId === 'shotgun' ? 0.24 : 0.12, now);
     tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
     thump.connect(tGain);
-    tGain.connect(this.ctx.destination);
+    tGain.connect(this.sfxGain || this.ctx.destination);
     thump.start(now);
     thump.stop(now + 0.18);
   }
 
   public playReload() {
     if (!this.soundEnabled || !this.ctx) return;
+    if (this.sample("reload.ogg", 0.48, 0.95 + Math.random()*0.1)) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -170,7 +253,7 @@ export class TacticalAudio {
     gain.gain.setValueAtTime(0.06, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.sfxGain || this.ctx.destination);
     osc.start(now);
     osc.stop(now + 0.19);
   }
@@ -178,6 +261,9 @@ export class TacticalAudio {
   public playExplosion() {
     if (!this.soundEnabled || !this.ctx) return;
     const now = this.ctx.currentTime;
+    if (now - this.lastExplosionTime < 0.065) return;
+    this.lastExplosionTime = now;
+    if (this.sample('explosion.ogg', 0.93, 0.93 + Math.random()*0.1)) return;
     if (this.noiseBuffer) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
@@ -190,7 +276,7 @@ export class TacticalAudio {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.76);
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.sfxGain || this.ctx.destination);
       src.start(now);
       src.stop(now + 0.78);
     }
@@ -202,25 +288,34 @@ export class TacticalAudio {
     bGain.gain.setValueAtTime(0.34, now);
     bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
     boom.connect(bGain);
-    bGain.connect(this.ctx.destination);
+    bGain.connect(this.sfxGain || this.ctx.destination);
     boom.start(now);
     boom.stop(now + 0.62);
   }
 
-  public playHit(isKill: boolean) {
+  public playHit(isKill: boolean, distance = 0, pan = 0) {
+    this.playImpact('creature', isKill, distance, pan);
+  }
+
+  public playImpact(surface: Surface, heavy = false, distance = 0, pan = 0) {
     if (!this.soundEnabled || !this.ctx) return;
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = isKill ? 'sawtooth' : 'sine';
-    osc.frequency.setValueAtTime(isKill ? 310 : 520, now);
-    osc.frequency.exponentialRampToValueAtTime(isKill ? 85 : 220, now + (isKill ? 0.14 : 0.05));
-    gain.gain.setValueAtTime(isKill ? 0.12 : 0.06, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (isKill ? 0.15 : 0.055));
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.16);
+    if (now - this.lastImpactTime < 0.035) return;
+    this.lastImpactTime = now;
+    const level = (heavy ? 0.72 : 0.55) / (1 + Math.max(distance,0)*0.045);
+    const file = heavy && surface === 'creature' ? 'creature-heavy.ogg' :
+      `${surface}-${Math.floor(Math.random()*3)}.ogg`;
+    if (this.sample(file, level, 0.9 + Math.random()*0.2, pan)) return;
+    // Offline-safe fallback is a short broadband thud, never an artificial hit beep.
+    if (!this.noiseBuffer || !this.sfxGain) return;
+    const src = this.ctx.createBufferSource(), filter = this.ctx.createBiquadFilter(), gain = this.ctx.createGain();
+    src.buffer = this.noiseBuffer;
+    filter.type = surface === 'metal' ? 'highpass' : 'lowpass';
+    filter.frequency.value = surface === 'metal' ? 1900 : surface === 'wood' ? 1200 : 650;
+    gain.gain.setValueAtTime(level*0.5, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    src.connect(filter); filter.connect(gain); gain.connect(this.sfxGain);
+    src.start(now); src.stop(now + 0.14);
   }
 
   public playPickup() {
@@ -234,7 +329,7 @@ export class TacticalAudio {
     gain.gain.setValueAtTime(0.11, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.sfxGain || this.ctx.destination);
     osc.start(now);
     osc.stop(now + 0.19);
   }
@@ -250,7 +345,7 @@ export class TacticalAudio {
     gain.gain.setValueAtTime(0.16, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.sfxGain || this.ctx.destination);
     osc.start(now);
     osc.stop(now + 0.19);
   }
@@ -276,7 +371,7 @@ export class TacticalAudio {
     osc.connect(filter);
     osc2.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.sfxGain || this.ctx.destination);
     osc.start(now);
     osc2.start(now);
     osc.stop(now + 1.05);
@@ -294,7 +389,7 @@ export class TacticalAudio {
     gain.gain.setValueAtTime(0.06, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.sfxGain || this.ctx.destination);
     osc.start(now);
     osc.stop(now + 0.055);
   }
@@ -313,7 +408,7 @@ export class TacticalAudio {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.sfxGain || this.ctx.destination);
     src.start(now);
     src.stop(now + 0.2);
   }
@@ -331,7 +426,7 @@ export class TacticalAudio {
       gain.gain.setValueAtTime(0.12, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
       osc.connect(gain);
-      gain.connect(this.ctx!.destination);
+      gain.connect(this.sfxGain || this.ctx!.destination);
       osc.start(t);
       osc.stop(t + 0.44);
     });
@@ -346,5 +441,6 @@ export class TacticalAudio {
       // Ignore close errors
     }
     this.ctx = null;
+    this.sampleBank.clear(); this.activeSamples.clear();
   }
 }
