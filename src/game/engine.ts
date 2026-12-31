@@ -9,28 +9,44 @@ import { getMission, getOperative, getWeapon } from './data';
 import {
   buildAlienNestModel,
   buildBarricadeProp,
+  buildBreakableProp,
+  buildBuildingProp,
+  buildCheckpointBeacon,
   buildCrateProp,
   buildEnemyModel,
   buildFuelBarrelProp,
   buildLightTowerProp,
   buildOperativeModel,
+  buildPathChevron,
   buildRockOutcrop,
+  buildStreetLampProp,
+  buildTreeProp,
+  buildWarehouseProp,
+  buildWreckedVehicleProp,
   type EnemyRig,
   type OperativeRig,
 } from './models';
 import { computePlayerStats, computeWeaponStats } from './storage';
 import {
+  createBuildingWallTexture,
   createContactShadowTexture,
   createHelipadTexture,
   createMetalPanelTexture,
+  createRoadTexture,
   createSkyGradientTexture,
   createTerrainTextures,
 } from './textures';
+import {
+  generateInterconnectedWorld,
+  type GeneratedWorld,
+} from './worldGen';
 import type {
+  BreakableKind,
   EnemyKind,
   HudSnapshot,
   MissionDef,
   MissionResult,
+  PickupType,
   SaveData,
   WeaponId,
 } from './types';
@@ -145,12 +161,40 @@ interface ShockwaveEntity {
 }
 
 interface PickupEntity {
-  type: 'medkit' | 'credit' | 'ammo';
+  type: PickupType;
   x: number;
   z: number;
   value: number;
   life: number;
   mesh: THREE.Group;
+}
+
+interface BreakableEntity {
+  kind: BreakableKind;
+  x: number;
+  z: number;
+  radius: number;
+  hp: number;
+  alive: boolean;
+  mesh: THREE.Group;
+}
+
+interface WaypointBeaconState {
+  index: number;
+  name: string;
+  x: number;
+  z: number;
+  completed: boolean;
+  group: THREE.Group;
+  ring: THREE.Mesh;
+  pillar: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+}
+
+interface PathChevronItem {
+  group: THREE.Group;
+  phase: number;
+  segmentIndex: number; // links spawn/wp[seg-1] -> wp[seg]
 }
 
 interface TowerBeacon {
@@ -284,6 +328,7 @@ export class SectorZeroEngine {
   // Dynamic world entities
   private obstacles: ObstacleCollider[] = [];
   private barrels: BarrelEntity[] = [];
+  private breakables: BreakableEntity[] = [];
   private nests: NestEntity[] = [];
   private enemies: EnemyEntity[] = [];
   private bullets: BulletEntity[] = [];
@@ -294,6 +339,13 @@ export class SectorZeroEngine {
   private decals: THREE.Mesh[] = [];
   private towerBeacons: TowerBeacon[] = [];
   private bossEntity: EnemyEntity | null = null;
+  private worldLayout: GeneratedWorld | null = null;
+  private waypointBeacons: WaypointBeaconState[] = [];
+  private pathChevrons: PathChevronItem[] = [];
+  private currentWaypointIndex = 0;
+  private currentZoneName = 'Lapangan Utama';
+  private breakablesBroken = 0;
+  private boostTimer = 0;
 
   // Input state
   private keys = new Set<string>();
@@ -571,10 +623,14 @@ export class SectorZeroEngine {
     this.waveSpawnQueue = [];
     this.bossEntity = null;
     this.betweenWaveTimer = 0;
+    this.breakablesBroken = 0;
+    this.boostTimer = 0;
+    this.currentWaypointIndex = 0;
+    this.currentZoneName = this.mission.type === 'boss' ? 'Kawah Inti' : 'Lapangan Utama';
 
     if (this.mission.type === 'freeroam') {
-      this.showBanner('FREE ROAM · Hancurkan Sarang & Jelajahi');
-      this.spawnFreeRoamNests(this.mission.nestCount ?? 6);
+      this.showBanner('FREE ROAM · Ikuti Lintasan Menyala Antar Zona', 3.0);
+      this.spawnFreeRoamNestsFromWaypoints();
       this.freeRoamSpawnTimer = 2.0;
     } else if (this.mission.type === 'boss') {
       this.showBanner('PERINGATAN · MATRIARCH LEVIATHAN');
@@ -583,7 +639,7 @@ export class SectorZeroEngine {
       this.queueWave(0);
     } else {
       this.queueWave(0);
-      this.showBanner(`GELOMBANG 1 / ${this.mission.waves.length}`);
+      this.showBanner('MISI DIMULAI · Ikuti Tanda Lintasan Menyala', 3.0);
     }
 
     this.audio.setCombatIntensity(true);
@@ -646,6 +702,7 @@ export class SectorZeroEngine {
 
     this.obstacles = [];
     this.barrels = [];
+    this.breakables = [];
     this.nests = [];
     this.enemies = [];
     this.bullets = [];
@@ -655,6 +712,9 @@ export class SectorZeroEngine {
     this.pickups = [];
     this.decals = [];
     this.towerBeacons = [];
+    this.waypointBeacons = [];
+    this.pathChevrons = [];
+    this.worldLayout = null;
     this.playerRig = null;
     this.playerShadow = null;
     this.bossEntity = null;
@@ -894,59 +954,257 @@ export class SectorZeroEngine {
       true,
       maxAniso
     );
-    const coverRingCount = mission.type === 'boss' ? 6 : mission.type === 'freeroam' ? 14 : 8;
-    for (let i = 0; i < coverRingCount; i++) {
-      const a = (i / coverRingCount) * Math.PI * 2 + 0.3;
-      const dist =
-        mission.type === 'freeroam'
-          ? 14 + (i % 3) * 14
-          : mission.type === 'boss'
-          ? 16
-          : 11 + (i % 2) * 8;
-      const px = Math.cos(a) * dist;
-      const pz = Math.sin(a) * dist;
-      const py = this.groundHeightAt(px, pz);
 
-      if (i % 3 === 0) {
-        const crate = buildCrateProp(metalTex);
-        crate.position.set(px, py, pz);
-        crate.rotation.y = a;
-        this.worldGroup.add(crate);
-        this.obstacles.push({ x: px, z: pz, radius: 1.45 });
-      } else if (i % 3 === 1 && mission.type !== 'boss') {
-        const bar = buildBarricadeProp(metalTex);
-        bar.position.set(px, py, pz);
-        bar.rotation.y = a + Math.PI / 2;
-        this.worldGroup.add(bar);
-        this.obstacles.push({ x: px, z: pz, radius: 1.7 });
-      } else {
-        const rock = buildRockOutcrop(mission.palette.rockColor, 0.95 + (i % 2) * 0.35);
-        rock.position.set(px, py - 0.1, pz);
-        rock.rotation.y = i * 1.3;
-        this.worldGroup.add(rock);
-        this.obstacles.push({ x: px, z: pz, radius: 1.45 });
+    // Boss mission uses focused crater arena; Campaign & Free Roam use randomized interconnected 5-zone open world!
+    if (mission.type === 'boss') {
+      const coverRingCount = 6;
+      for (let i = 0; i < coverRingCount; i++) {
+        const a = (i / coverRingCount) * Math.PI * 2 + 0.3;
+        const dist = 16;
+        const px = Math.cos(a) * dist;
+        const pz = Math.sin(a) * dist;
+        const py = this.groundHeightAt(px, pz);
+        if (i % 2 === 0) {
+          const crate = buildCrateProp(metalTex);
+          crate.position.set(px, py, pz);
+          crate.rotation.y = a;
+          this.worldGroup.add(crate);
+          this.obstacles.push({ x: px, z: pz, radius: 1.45 });
+        } else {
+          const rock = buildRockOutcrop(mission.palette.rockColor, 1.05);
+          rock.position.set(px, py - 0.1, pz);
+          rock.rotation.y = i * 1.3;
+          this.worldGroup.add(rock);
+          this.obstacles.push({ x: px, z: pz, radius: 1.45 });
+        }
       }
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.5;
+        const dist = 12 + (i % 2) * 7;
+        const bx = Math.cos(a) * dist;
+        const bz = Math.sin(a) * dist;
+        const barrelMesh = buildFuelBarrelProp();
+        barrelMesh.position.set(bx, this.groundHeightAt(bx, bz), bz);
+        this.entityGroup.add(barrelMesh);
+        this.barrels.push({
+          id: i,
+          x: bx,
+          z: bz,
+          radius: 0.65,
+          hp: 40,
+          alive: true,
+          mesh: barrelMesh,
+        });
+      }
+      return;
     }
 
-    // Explosive red barrels
-    const barrelCount = mission.type === 'freeroam' ? 16 : 9;
-    for (let i = 0; i < barrelCount; i++) {
-      const a = (i / barrelCount) * Math.PI * 2 + 0.65;
-      const dist = mission.type === 'freeroam' ? 12 + (i % 4) * 11 : 10 + (i % 3) * 6.5;
-      const bx = Math.cos(a) * dist;
-      const bz = Math.sin(a) * dist;
-      const barrelMesh = buildFuelBarrelProp();
-      barrelMesh.position.set(bx, this.groundHeightAt(bx, bz), bz);
-      this.entityGroup.add(barrelMesh);
-      this.barrels.push({
-        id: i,
-        x: bx,
-        z: bz,
-        radius: 0.65,
-        hp: 40,
-        alive: true,
-        mesh: barrelMesh,
+    // Generate randomized interconnected 5-zone world (Lapangan, Gudang, Hutan, Gedung, Lautan Kendaraan)
+    const runSeed = Math.floor(Math.random() * 999999) + 1;
+    const layout = generateInterconnectedWorld(runSeed, this.arenaRadius, mission.type === 'freeroam');
+    this.worldLayout = layout;
+
+    const roadTex = createRoadTexture(maxAniso);
+    const buildingTex = createBuildingWallTexture(maxAniso);
+
+    // Subtle ground zone tint pads so each region reads naturally
+    for (const z of layout.zones) {
+      const zRing = new THREE.Mesh(
+        new THREE.CircleGeometry(z.radius * 0.92, 32),
+        new THREE.MeshStandardMaterial({
+          color:
+            z.id === 'field'
+              ? '#4b593c'
+              : z.id === 'forest'
+              ? '#243627'
+              : z.id === 'city'
+              ? '#363b42'
+              : z.id === 'warehouse'
+              ? '#453e35'
+              : '#3d3330',
+          roughness: 0.94,
+          metalness: 0.05,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      );
+      zRing.rotation.x = -Math.PI / 2;
+      zRing.position.set(z.x, this.groundHeightAt(z.x, z.z) + 0.04, z.z);
+      zRing.receiveShadow = true;
+      this.worldGroup.add(zRing);
+    }
+
+    // Interconnecting natural ribbon roads linking all zones
+    for (const r of layout.roads) {
+      const dx = r.bx - r.ax;
+      const dz = r.bz - r.az;
+      const len = Math.hypot(dx, dz);
+      const angle = Math.atan2(dx, dz);
+      const segsR = Math.max(8, Math.round(len / 4));
+      const roadW = r.isMainRoute ? 5.2 : 3.8;
+      const roadGeo = new THREE.PlaneGeometry(roadW, len, 1, segsR);
+      roadGeo.rotateX(-Math.PI / 2);
+
+      // Fit road vertices to ground height along the segment
+      const rPos = roadGeo.attributes.position as THREE.BufferAttribute;
+      const sinA = Math.sin(angle);
+      const cosA = Math.cos(angle);
+      const midX = (r.ax + r.bx) * 0.5;
+      const midZ = (r.az + r.bz) * 0.5;
+      for (let vi = 0; vi < rPos.count; vi++) {
+        const lx = rPos.getX(vi);
+        const lz = rPos.getZ(vi);
+        const wx = midX + lx * cosA + lz * sinA;
+        const wz = midZ - lx * sinA + lz * cosA;
+        rPos.setXYZ(vi, wx, this.groundHeightAt(wx, wz) + 0.08, wz);
+      }
+      roadGeo.computeVertexNormals();
+
+      const roadTile = roadTex.clone();
+      roadTile.needsUpdate = true;
+      roadTile.repeat.set(1, Math.max(2, len / 7));
+
+      const roadMesh = new THREE.Mesh(
+        roadGeo,
+        new THREE.MeshStandardMaterial({
+          map: roadTile,
+          roughness: 0.88,
+          metalness: 0.08,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        })
+      );
+      roadMesh.receiveShadow = true;
+      this.worldGroup.add(roadMesh);
+    }
+
+    // Place all zone props (warehouses, trees, buildings, wrecked cars, streetlamps, cover)
+    for (const p of layout.props) {
+      let mesh: THREE.Group;
+      if (p.kind === 'tree_pine') {
+        mesh = buildTreeProp(false, p.variant, p.scale);
+      } else if (p.kind === 'tree_dead') {
+        mesh = buildTreeProp(true, p.variant, p.scale);
+      } else if (p.kind === 'building') {
+        mesh = buildBuildingProp(p.variant, p.scale, buildingTex);
+      } else if (p.kind === 'warehouse') {
+        mesh = buildWarehouseProp(metalTex);
+      } else if (p.kind === 'car_sedan' || p.kind === 'car_truck' || p.kind === 'car_bus') {
+        mesh = buildWreckedVehicleProp(p.kind, p.variant);
+      } else if (p.kind === 'streetlamp') {
+        mesh = buildStreetLampProp();
+      } else if (p.kind === 'crate') {
+        mesh = buildCrateProp(metalTex);
+      } else if (p.kind === 'barricade') {
+        mesh = buildBarricadeProp(metalTex);
+      } else {
+        mesh = buildRockOutcrop(mission.palette.rockColor, p.scale);
+      }
+      mesh.position.set(p.x, this.groundHeightAt(p.x, p.z) - 0.04, p.z);
+      mesh.rotation.y = p.rotY;
+      this.worldGroup.add(mesh);
+      this.obstacles.push({ x: p.x, z: p.z, radius: p.colliderRadius });
+    }
+
+    // Place all breakable props & explosive fuel barrels across every zone!
+    layout.breakables.forEach((b, idx) => {
+      if (b.kind === 'fuel_barrel') {
+        const barrelMesh = buildFuelBarrelProp();
+        barrelMesh.position.set(b.x, this.groundHeightAt(b.x, b.z), b.z);
+        this.entityGroup.add(barrelMesh);
+        this.barrels.push({
+          id: idx,
+          x: b.x,
+          z: b.z,
+          radius: 0.65,
+          hp: 40,
+          alive: true,
+          mesh: barrelMesh,
+        });
+      } else {
+        const mesh = buildBreakableProp(b.kind);
+        mesh.position.set(b.x, this.groundHeightAt(b.x, b.z), b.z);
+        mesh.rotation.y = b.rotY;
+        this.entityGroup.add(mesh);
+        this.breakables.push({
+          kind: b.kind,
+          x: b.x,
+          z: b.z,
+          radius: 0.85,
+          hp: b.kind === 'wood_crate' ? 28 : b.kind === 'bio_pod' ? 35 : 48,
+          alive: true,
+          mesh,
+        });
+      }
+    });
+
+    // Build glowing checkpoint beacons & animated directional chevrons along the ordered mission route!
+    let prevX = layout.spawnX;
+    let prevZ = layout.spawnZ;
+    layout.waypoints.forEach((wp, idx) => {
+      const beacon = buildCheckpointBeacon(idx === 0 ? '#f59e0b' : '#38bdf8');
+      beacon.group.position.set(wp.x, this.groundHeightAt(wp.x, wp.z), wp.z);
+      this.fxGroup.add(beacon.group);
+      this.waypointBeacons.push({
+        index: idx,
+        name: wp.name,
+        x: wp.x,
+        z: wp.z,
+        completed: false,
+        group: beacon.group,
+        ring: beacon.ring,
+        pillar: beacon.pillar,
+        mat: beacon.mat,
       });
+
+      // Place glowing arrow chevrons every ~6.5 units between prev point and this waypoint
+      const dx = wp.x - prevX;
+      const dz = wp.z - prevZ;
+      const dist = Math.hypot(dx, dz);
+      const steps = Math.max(2, Math.floor(dist / 6.5));
+      const yaw = Math.atan2(dx, dz);
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        const cx = prevX + dx * t;
+        const cz = prevZ + dz * t;
+        const chev = buildPathChevron();
+        chev.position.set(cx, this.groundHeightAt(cx, cz) + 0.22, cz);
+        chev.rotation.y = yaw;
+        this.fxGroup.add(chev);
+        this.pathChevrons.push({
+          group: chev,
+          phase: s * 0.55,
+          segmentIndex: idx,
+        });
+      }
+      prevX = wp.x;
+      prevZ = wp.z;
+    });
+  }
+
+  private spawnFreeRoamNestsFromWaypoints() {
+    if (!this.worldLayout) return;
+    for (const wp of this.worldLayout.waypoints) {
+      const mesh = buildAlienNestModel();
+      mesh.position.set(wp.x, this.groundHeightAt(wp.x, wp.z), wp.z);
+      this.entityGroup.add(mesh);
+      const core = mesh.getObjectByName('nestCore') as THREE.Mesh | null;
+      this.nests.push({
+        x: wp.x,
+        z: wp.z,
+        hp: 360,
+        maxHp: 360,
+        alive: true,
+        spawnTimer: 4 + Math.random() * 3,
+        mesh,
+        core,
+      });
+      this.obstacles.push({ x: wp.x, z: wp.z, radius: 1.9 });
     }
   }
 
@@ -1313,6 +1571,14 @@ export class SectorZeroEngine {
         }
       }
     }
+
+    // Break nearby destructible crates / bio-pods / scrap boxes
+    for (const br of this.breakables) {
+      if (!br.alive) continue;
+      if (Math.hypot(br.x - x, br.z - z) <= radius * 0.95) {
+        this.damageBreakable(br, damage);
+      }
+    }
   }
 
   private detonateBarrel(b: BarrelEntity) {
@@ -1320,6 +1586,56 @@ export class SectorZeroEngine {
     b.alive = false;
     this.entityGroup.remove(b.mesh);
     this.triggerExplosion(b.x, b.z, 7.2, 220, '#ff5500');
+  }
+
+  private damageBreakable(br: BreakableEntity, dmg: number) {
+    if (!br.alive) return;
+    br.hp -= dmg;
+    const gy = this.groundHeightAt(br.x, br.z) + 0.6;
+    const chipColor =
+      br.kind === 'wood_crate'
+        ? '#b47b4e'
+        : br.kind === 'bio_pod'
+        ? '#84cc16'
+        : br.kind === 'scrap_box'
+        ? '#38bdf8'
+        : '#fbbf24';
+    this.spawnParticles(br.x, gy, br.z, chipColor, 4, 5, 0.22);
+
+    if (br.hp <= 0) {
+      br.alive = false;
+      this.entityGroup.remove(br.mesh);
+      this.breakablesBroken += 1;
+      this.score += 65;
+      this.audio.playHit(true);
+      this.spawnParticles(br.x, gy, br.z, chipColor, 12, 8, 0.42);
+
+      // Randomized loot drop table!
+      const roll = Math.random();
+      if (br.kind === 'bio_pod') {
+        if (roll < 0.25) {
+          this.spawnEnemy('crawler', br.x, br.z);
+        } else if (roll < 0.65) {
+          this.spawnPickup(br.x, br.z, 'credit', 35 + Math.floor(Math.random() * 35));
+        } else {
+          this.spawnPickup(br.x, br.z, 'medkit', 30);
+        }
+      } else if (br.kind === 'supply_crate') {
+        if (roll < 0.3) this.spawnPickup(br.x, br.z, 'ammo', 1);
+        else if (roll < 0.55) this.spawnPickup(br.x, br.z, 'boost', 8);
+        else if (roll < 0.8) this.spawnPickup(br.x, br.z, 'shield', 40);
+        else this.spawnPickup(br.x, br.z, 'credit', 45 + Math.floor(Math.random() * 35));
+      } else if (br.kind === 'scrap_box') {
+        if (roll < 0.45) this.spawnPickup(br.x, br.z, 'shield', 42);
+        else if (roll < 0.78) this.spawnPickup(br.x, br.z, 'credit', 30 + Math.floor(Math.random() * 25));
+        else this.spawnPickup(br.x, br.z, 'ammo', 1);
+      } else {
+        if (roll < 0.36) this.spawnPickup(br.x, br.z, 'credit', 25 + Math.floor(Math.random() * 25));
+        else if (roll < 0.62) this.spawnPickup(br.x, br.z, 'medkit', 26);
+        else if (roll < 0.85) this.spawnPickup(br.x, br.z, 'ammo', 1);
+        else this.spawnPickup(br.x, br.z, 'boost', 7);
+      }
+    }
   }
 
   private damageNest(nest: NestEntity, amount: number) {
@@ -1337,8 +1653,24 @@ export class SectorZeroEngine {
       this.triggerExplosion(nest.x, nest.z, 6.2, 160, '#a3e635');
       this.spawnPickup(nest.x, nest.z, 'credit', 65);
       this.spawnPickup(nest.x + 1.2, nest.z, 'medkit', 35);
-      this.showBanner('SARANG ALIEN DIHANCURKAN · +140 KR', 2.1);
+      this.showBanner('SARANG ALIEN DIHANCURKAN · +140 KR', 2.2);
+
+      // Complete matching waypoint beacon along the glowing trail
+      for (const wb of this.waypointBeacons) {
+        if (!wb.completed && Math.hypot(wb.x - nest.x, wb.z - nest.z) < 3.5) {
+          wb.completed = true;
+          wb.mat.color.set('#22c55e');
+          (wb.pillar.material as THREE.MeshBasicMaterial).color.set('#22c55e');
+          (wb.pillar.material as THREE.MeshBasicMaterial).opacity = 0.08;
+        }
+      }
+      this.advanceActiveWaypoint();
     }
+  }
+
+  private advanceActiveWaypoint() {
+    const nextIdx = this.waypointBeacons.findIndex((w) => !w.completed);
+    this.currentWaypointIndex = nextIdx === -1 ? this.waypointBeacons.length : nextIdx;
   }
 
   private damageEnemy(enemy: EnemyEntity, dmg: number, dirX: number, dirZ: number, knockback: number) {
@@ -1467,7 +1799,7 @@ export class SectorZeroEngine {
     });
   }
 
-  private spawnPickup(x: number, z: number, type: 'medkit' | 'credit' | 'ammo', value: number) {
+  private spawnPickup(x: number, z: number, type: PickupType, value: number) {
     const group = new THREE.Group();
     if (type === 'medkit') {
       const mat = new THREE.MeshStandardMaterial({
@@ -1489,6 +1821,25 @@ export class SectorZeroEngine {
       });
       const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), mat);
       group.add(gem);
+    } else if (type === 'shield') {
+      const mat = new THREE.MeshStandardMaterial({
+        color: '#06b6d4',
+        emissive: '#22d3ee',
+        emissiveIntensity: 2.1,
+        roughness: 0.2,
+      });
+      const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.2, 6), mat);
+      hex.rotation.x = Math.PI / 2;
+      group.add(hex);
+    } else if (type === 'boost') {
+      const mat = new THREE.MeshStandardMaterial({
+        color: '#facc15',
+        emissive: '#f97316',
+        emissiveIntensity: 2.4,
+        roughness: 0.15,
+      });
+      const core = new THREE.Mesh(new THREE.TorusKnotGeometry(0.24, 0.08, 24, 6), mat);
+      group.add(core);
     } else {
       const mat = new THREE.MeshStandardMaterial({
         color: '#38bdf8',
@@ -1501,7 +1852,7 @@ export class SectorZeroEngine {
     }
     group.position.set(x, this.groundHeightAt(x, z) + 0.65, z);
     this.entityGroup.add(group);
-    this.pickups.push({ type, x, z, value, life: 22, mesh: group });
+    this.pickups.push({ type, x, z, value, life: 28, mesh: group });
   }
 
   private spawnParticles(x: number, y: number, z: number, color: string, count: number, speed: number, life: number) {
@@ -1708,16 +2059,82 @@ export class SectorZeroEngine {
       moveZ /= moveLen;
     }
 
+    if (this.boostTimer > 0) this.boostTimer = Math.max(0, this.boostTimer - dt);
+    const boostSpdMul = this.boostTimer > 0 ? 1.24 : 1.0;
+
     if (this.dashTimer > 0) {
       this.dashTimer -= dt;
-      const dashSpd = pStats.moveSpeed * 2.75;
+      const dashSpd = pStats.moveSpeed * 2.75 * boostSpdMul;
       this.playerX += this.dashDirX * dashSpd * dt;
       this.playerZ += this.dashDirZ * dashSpd * dt;
     } else if (moveLen > 0) {
-      const spd = pStats.moveSpeed * wDef.weightFactor;
+      const spd = pStats.moveSpeed * wDef.weightFactor * boostSpdMul;
       this.playerX += moveX * spd * dt;
       this.playerZ += moveZ * spd * dt;
       this.playerWalkPhase += dt * spd * 1.15;
+    }
+
+    // Update current zone label based on nearest zone
+    if (this.worldLayout) {
+      let nearest = this.worldLayout.zones[0];
+      let bestDist = Infinity;
+      for (const z of this.worldLayout.zones) {
+        const d = Math.hypot(this.playerX - z.x, this.playerZ - z.z);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = z;
+        }
+      }
+      this.currentZoneName = nearest.name;
+    }
+
+    // Animate glowing waypoint beacons & illuminated trail chevrons!
+    for (const wb of this.waypointBeacons) {
+      const isActive = wb.index === this.currentWaypointIndex;
+      wb.ring.rotation.z += dt * (isActive ? 2.4 : 0.7);
+      wb.ring.position.y = 1.35 + Math.sin(elapsedSec * 2.8 + wb.index) * 0.25;
+      if (wb.completed) {
+        wb.mat.color.set('#22c55e');
+        wb.mat.opacity = 0.24;
+      } else if (isActive) {
+        wb.mat.color.set('#f59e0b');
+        wb.mat.opacity = 0.58 + 0.22 * Math.sin(elapsedSec * 4.2);
+        (wb.pillar.material as THREE.MeshBasicMaterial).color.set('#f59e0b');
+        (wb.pillar.material as THREE.MeshBasicMaterial).opacity = 0.28 + 0.1 * Math.sin(elapsedSec * 4.0);
+        // Campaign checkpoint auto-completion when player walks into the glowing ring!
+        if (this.mission.type === 'campaign' && Math.hypot(this.playerX - wb.x, this.playerZ - wb.z) < 4.5) {
+          wb.completed = true;
+          this.creditsEarned += 75;
+          this.score += 350;
+          this.audio.playPickup();
+          this.spawnShockwave(wb.x, this.groundHeightAt(wb.x, wb.z), wb.z, 7.5, '#22c55e', 0.45);
+          this.showBanner(`POS DIAMANKAN: ${wb.name} · +75 KR`, 2.4);
+          this.advanceActiveWaypoint();
+        }
+      } else {
+        wb.mat.color.set('#38bdf8');
+        wb.mat.opacity = 0.22;
+        (wb.pillar.material as THREE.MeshBasicMaterial).color.set('#38bdf8');
+        (wb.pillar.material as THREE.MeshBasicMaterial).opacity = 0.1;
+      }
+    }
+
+    for (const ch of this.pathChevrons) {
+      const arrow = ch.group.children[0] as THREE.Mesh | undefined;
+      if (!arrow) continue;
+      const mat = arrow.material as THREE.MeshBasicMaterial;
+      if (ch.segmentIndex < this.currentWaypointIndex) {
+        mat.color.set('#22c55e');
+        mat.opacity = 0.18;
+      } else if (ch.segmentIndex === this.currentWaypointIndex) {
+        // Animated traveling wave lighting up the path to follow!
+        const wave = 0.5 + 0.5 * Math.sin(elapsedSec * 5.2 - ch.phase);
+        mat.color.set('#f59e0b');
+        mat.opacity = 0.28 + wave * 0.68;
+      } else {
+        mat.color.set('#38bdf8');
+        mat.opacity = 0.16;
+      }
     }
 
     [this.playerX, this.playerZ] = this.resolveObstacles(this.playerX, this.playerZ, 0.72);
@@ -2087,7 +2504,7 @@ export class SectorZeroEngine {
         }
       }
 
-      // Player projectile hitting barrels & enemies
+      // Player projectile hitting barrels, breakables & enemies
       if (!remove && !b.fromEnemy) {
         for (const bar of this.barrels) {
           if (!bar.alive) continue;
@@ -2097,6 +2514,17 @@ export class SectorZeroEngine {
             if (bar.hp <= 0) this.detonateBarrel(bar);
             remove = true;
             break;
+          }
+        }
+
+        if (!remove) {
+          for (const br of this.breakables) {
+            if (!br.alive) continue;
+            if (Math.hypot(b.x - br.x, b.z - br.z) < br.radius + 0.32) {
+              this.damageBreakable(br, b.damage);
+              remove = true;
+              break;
+            }
           }
         }
 
@@ -2182,6 +2610,12 @@ export class SectorZeroEngine {
         } else if (p.type === 'credit') {
           this.creditsEarned += p.value;
           this.score += p.value * 2;
+        } else if (p.type === 'shield') {
+          this.playerShield = Math.min(this.playerMaxShield, this.playerShield + p.value);
+          this.shieldFlash = 0.85;
+        } else if (p.type === 'boost') {
+          this.boostTimer = Math.max(this.boostTimer, p.value);
+          this.showBanner('OVERDRIVE AKTIF · +24% KECEPATAN', 1.8);
         } else {
           this.grenades = Math.min(this.maxGrenades, this.grenades + 1);
           const wStats = computeWeaponStats(this.save, this.activeWeaponId);
@@ -2241,6 +2675,9 @@ export class SectorZeroEngine {
   private emitHud() {
     const wStats = computeWeaponStats(this.save, this.activeWeaponId);
     const totalRemaining = this.enemies.length + this.waveSpawnQueue.length;
+    const activeWp = this.waypointBeacons[this.currentWaypointIndex] ?? null;
+    const wpDist = activeWp ? Math.round(Math.hypot(activeWp.x - this.playerX, activeWp.z - this.playerZ)) : 0;
+
     this.callbacks.onHudUpdate({
       hp: Math.round(this.playerHp),
       maxHp: this.playerMaxHp,
@@ -2274,10 +2711,20 @@ export class SectorZeroEngine {
       missionBanner: this.missionBanner,
       isFreeRoam: this.mission.type === 'freeroam',
       comboCount: this.comboCount,
+      currentZoneName: this.currentZoneName,
+      activeWaypointName: activeWp ? activeWp.name : null,
+      activeWaypointDist: wpDist,
+      routeProgress: this.waypointBeacons.filter((w) => w.completed).length,
+      routeTotal: this.waypointBeacons.length,
+      breakablesBroken: this.breakablesBroken,
+      boostTimer: this.boostTimer,
       minimapPlayer: { x: this.playerX, z: this.playerZ, yaw: this.playerYaw },
       minimapEnemies: this.enemies.slice(0, 40).map((e) => ({ x: e.x, z: e.z, kind: e.kind })),
       minimapNests: this.nests.map((n) => ({ x: n.x, z: n.z, alive: n.alive })),
-      minimapPickups: this.pickups.slice(0, 20).map((p) => ({ x: p.x, z: p.z, type: p.type })),
+      minimapPickups: this.pickups.slice(0, 24).map((p) => ({ x: p.x, z: p.z, type: p.type })),
+      minimapZones: this.worldLayout ? this.worldLayout.zoneSummaries : [],
+      minimapRoads: this.worldLayout ? this.worldLayout.roadSummaries : [],
+      minimapActiveTarget: activeWp ? { x: activeWp.x, z: activeWp.z } : null,
       arenaRadius: this.arenaRadius,
     });
   }

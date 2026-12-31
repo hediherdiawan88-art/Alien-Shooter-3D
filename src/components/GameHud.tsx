@@ -46,9 +46,9 @@ export function GameHud({
   const shieldPct = Math.max(0, Math.min(100, (hud.shield / Math.max(1, hud.maxShield)) * 100));
   const bossPct = Math.max(0, Math.min(100, (hud.bossHp / Math.max(1, hud.bossMaxHp)) * 100));
 
-  const radarSize = 112;
+  const radarSize = 136;
   const radarHalf = radarSize / 2;
-  const radarScale = (radarHalf - 8) / Math.max(1, hud.arenaRadius);
+  const radarScale = (radarHalf - 10) / Math.max(1, hud.arenaRadius);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-5">
@@ -74,12 +74,16 @@ export function GameHud({
 
       {/* Top Row: Objective (Left), Boss/Banner (Center), Radar + Actions (Right) */}
       <div className="flex items-start justify-between gap-4">
-        {/* Top-Left: Mission Progress */}
+        {/* Top-Left: Mission Progress & Zone */}
         <div
           className="rounded-lg border border-white/10 px-3.5 py-2.5"
-          style={{ backgroundColor: 'rgba(13, 16, 20, 0.82)' }}
+          style={{ backgroundColor: 'rgba(13, 16, 20, 0.84)' }}
         >
-          <div className="text-xs font-medium text-amber-400">{missionTitle}</div>
+          <div className="flex items-center gap-2 text-xs font-medium">
+            <span className="text-amber-400">{missionTitle}</span>
+            <span className="text-zinc-600">·</span>
+            <span className="text-zinc-200">{hud.currentZoneName}</span>
+          </div>
           <div className="mt-1 flex items-center gap-3 text-sm text-zinc-200 font-mono-num">
             {hud.isFreeRoam ? (
               <span>
@@ -97,12 +101,26 @@ export function GameHud({
             <span className="text-zinc-500">·</span>
             <span className="text-amber-300">+{hud.creditsEarned} KR</span>
           </div>
-          <div className="mt-0.5 flex items-center gap-3 text-xs text-zinc-400 font-mono-num">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-zinc-400 font-mono-num">
             <span>{formatTime(hud.elapsedTime)}</span>
+            {hud.routeTotal > 0 && (
+              <>
+                <span className="text-zinc-600">·</span>
+                <span className="text-zinc-300">
+                  Pos {hud.routeProgress}/{hud.routeTotal}
+                </span>
+              </>
+            )}
+            {hud.breakablesBroken > 0 && (
+              <>
+                <span className="text-zinc-600">·</span>
+                <span>{hud.breakablesBroken} Peti</span>
+              </>
+            )}
             {!hud.isFreeRoam && !hud.bossName && (
               <>
                 <span className="text-zinc-600">·</span>
-                <span>Tersisa {hud.enemiesRemaining}</span>
+                <span>Sisa {hud.enemiesRemaining}</span>
               </>
             )}
             {hud.comboCount >= 3 && (
@@ -112,6 +130,16 @@ export function GameHud({
               </>
             )}
           </div>
+          {hud.activeWaypointName && (
+            <div className="mt-1.5 border-t border-white/10 pt-1.5 text-xs text-amber-200 font-mono-num">
+              Lintasan: {hud.activeWaypointName} · {hud.activeWaypointDist}m
+            </div>
+          )}
+          {hud.boostTimer > 0.1 && (
+            <div className="mt-1 text-xs font-medium text-yellow-300 font-mono-num">
+              Overdrive Aktif · {hud.boostTimer.toFixed(1)}d
+            </div>
+          )}
         </div>
 
         {/* Top-Center: Boss Bar or Wave Banner */}
@@ -192,10 +220,59 @@ export function GameHud({
             }}
           >
             <svg width={radarSize} height={radarSize} className="block">
-              <circle cx={radarHalf} cy={radarHalf} r={radarHalf - 4} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
+              <circle cx={radarHalf} cy={radarHalf} r={radarHalf - 4} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="1" />
               <circle cx={radarHalf} cy={radarHalf} r={(radarHalf - 4) * 0.55} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
-              <line x1={radarHalf} y1={6} x2={radarHalf} y2={radarSize - 6} stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
-              <line x1={6} y1={radarHalf} x2={radarSize - 6} y2={radarHalf} stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
+
+              {/* Interconnected roads */}
+              {hud.minimapRoads.map((r, idx) => (
+                <line
+                  key={`rd-${idx}`}
+                  x1={radarHalf + r.ax * radarScale}
+                  y1={radarHalf + r.az * radarScale}
+                  x2={radarHalf + r.bx * radarScale}
+                  y2={radarHalf + r.bz * radarScale}
+                  stroke={r.isMainRoute ? 'rgba(245, 158, 11, 0.55)' : 'rgba(255,255,255,0.18)'}
+                  strokeWidth={r.isMainRoute ? '2.2' : '1.2'}
+                />
+              ))}
+
+              {/* Zone footprints */}
+              {hud.minimapZones.map((z) => (
+                <circle
+                  key={`z-${z.id}`}
+                  cx={radarHalf + z.x * radarScale}
+                  cy={radarHalf + z.z * radarScale}
+                  r={Math.max(4, z.radius * radarScale * 0.58)}
+                  fill={z.color}
+                  fillOpacity="0.16"
+                  stroke={z.color}
+                  strokeOpacity="0.45"
+                  strokeWidth="0.8"
+                />
+              ))}
+
+              {/* Active glowing route target ring */}
+              {hud.minimapActiveTarget && (
+                <>
+                  <line
+                    x1={radarHalf + hud.minimapPlayer.x * radarScale}
+                    y1={radarHalf + hud.minimapPlayer.z * radarScale}
+                    x2={radarHalf + hud.minimapActiveTarget.x * radarScale}
+                    y2={radarHalf + hud.minimapActiveTarget.z * radarScale}
+                    stroke="rgba(251, 191, 36, 0.65)"
+                    strokeWidth="1.2"
+                    strokeDasharray="3 3"
+                  />
+                  <circle
+                    cx={radarHalf + hud.minimapActiveTarget.x * radarScale}
+                    cy={radarHalf + hud.minimapActiveTarget.z * radarScale}
+                    r="5.5"
+                    fill="none"
+                    stroke="#fbbf24"
+                    strokeWidth="1.8"
+                  />
+                </>
+              )}
 
               {hud.minimapNests.filter((n) => n.alive).map((n, idx) => (
                 <rect
@@ -213,8 +290,18 @@ export function GameHud({
                   key={`p-${idx}`}
                   cx={radarHalf + p.x * radarScale}
                   cy={radarHalf + p.z * radarScale}
-                  r="2"
-                  fill={p.type === 'medkit' ? '#22c55e' : p.type === 'credit' ? '#fbbf24' : '#38bdf8'}
+                  r="1.9"
+                  fill={
+                    p.type === 'medkit'
+                      ? '#22c55e'
+                      : p.type === 'credit'
+                      ? '#fbbf24'
+                      : p.type === 'shield'
+                      ? '#22d3ee'
+                      : p.type === 'boost'
+                      ? '#facc15'
+                      : '#38bdf8'
+                  }
                 />
               ))}
 

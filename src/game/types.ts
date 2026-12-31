@@ -161,6 +161,27 @@ export interface ComputedWeaponStats {
   splashRadius: number;
 }
 
+export type ZoneId = 'field' | 'warehouse' | 'forest' | 'city' | 'vehicles';
+export type BreakableKind = 'wood_crate' | 'supply_crate' | 'bio_pod' | 'scrap_box';
+export type PickupType = 'medkit' | 'credit' | 'ammo' | 'shield' | 'boost';
+
+export interface WorldZoneSummary {
+  id: ZoneId;
+  name: string;
+  x: number;
+  z: number;
+  radius: number;
+  color: string;
+}
+
+export interface WorldRoadSummary {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  isMainRoute: boolean;
+}
+
 export interface HudSnapshot {
   hp: number;
   maxHp: number;
@@ -194,10 +215,20 @@ export interface HudSnapshot {
   missionBanner: string | null;
   isFreeRoam: boolean;
   comboCount: number;
+  currentZoneName: string;
+  activeWaypointName: string | null;
+  activeWaypointDist: number;
+  routeProgress: number;
+  routeTotal: number;
+  breakablesBroken: number;
+  boostTimer: number;
   minimapPlayer: { x: number; z: number; yaw: number };
   minimapEnemies: Array<{ x: number; z: number; kind: EnemyKind }>;
   minimapNests: Array<{ x: number; z: number; alive: boolean }>;
   minimapPickups: Array<{ x: number; z: number; type: string }>;
+  minimapZones: WorldZoneSummary[];
+  minimapRoads: WorldRoadSummary[];
+  minimapActiveTarget: { x: number; z: number } | null;
   arenaRadius: number;
 }
 

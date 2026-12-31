@@ -270,10 +270,10 @@ export const MISSIONS: MissionDef[] = [
     difficulty: 'Normal',
     description:
       'Sinyal darurat terdeteksi di pangkalan logistik Alpha. Bersihkan area pendaratan dari kawanan Crawler dan Stalker.',
-    objective: 'Habisi 3 gelombang alien di perimeter pos',
+    objective: 'Ikuti lintasan menyala melewati 4 zona & habisi 3 gelombang',
     rewardCredits: 420,
-    arenaRadius: 34,
-    terrainHeightAmp: 0.45,
+    arenaRadius: 72,
+    terrainHeightAmp: 0.55,
     waves: [
       { counts: { crawler: 8 }, spawnInterval: 0.9 },
       { counts: { crawler: 10, stalker: 4 }, spawnInterval: 0.78 },
@@ -311,10 +311,10 @@ export const MISSIONS: MissionDef[] = [
     difficulty: 'Normal',
     description:
       'Kebocoran limbah kimia menarik koloni Spitter beracun. Gunakan senter taktis dan manfaatkan pelindung tangki baja.',
-    objective: 'Amankan fasilitas kilang dari 3 gelombang',
+    objective: 'Jelajahi 4 pos berantai & amankan fasilitas kilang',
     rewardCredits: 600,
-    arenaRadius: 36,
-    terrainHeightAmp: 0.55,
+    arenaRadius: 74,
+    terrainHeightAmp: 0.6,
     waves: [
       { counts: { crawler: 10, spitter: 3 }, spawnInterval: 0.8 },
       { counts: { crawler: 10, stalker: 5, spitter: 4 }, spawnInterval: 0.7 },
@@ -352,10 +352,10 @@ export const MISSIONS: MissionDef[] = [
     difficulty: 'Berat',
     description:
       'Terjepit di dasar ngarai gersang di bawah badai pasir. Brute lapis baja memimpin serbuan cepat dari celah tebing.',
-    objective: 'Bertahan hidup melewati 4 gelombang ganas',
+    objective: 'Ikuti tanda lintasan menyala & bertahan 4 gelombang',
     rewardCredits: 820,
-    arenaRadius: 38,
-    terrainHeightAmp: 0.9,
+    arenaRadius: 76,
+    terrainHeightAmp: 0.85,
     waves: [
       { counts: { crawler: 12, stalker: 5 }, spawnInterval: 0.72 },
       { counts: { crawler: 10, stalker: 6, spitter: 4, brute: 1 }, spawnInterval: 0.66 },
@@ -394,10 +394,10 @@ export const MISSIONS: MissionDef[] = [
     difficulty: 'Ekstrem',
     description:
       'Pintu masuk menuju sarang ratu alien di tebing basalt panas. Retakan lava menyinari pasukan elit yang berjaga.',
-    objective: 'Tembus pertahanan inti dalam 4 gelombang',
+    objective: 'Tembus seluruh pos lintasan & kalahkan pasukan elit',
     rewardCredits: 1050,
-    arenaRadius: 38,
-    terrainHeightAmp: 0.85,
+    arenaRadius: 76,
+    terrainHeightAmp: 0.8,
     waves: [
       { counts: { stalker: 8, spitter: 4, brute: 1, crawler: 8 }, spawnInterval: 0.65 },
       { counts: { crawler: 14, stalker: 8, spitter: 6, brute: 2 }, spawnInterval: 0.56 },
@@ -476,13 +476,13 @@ export const MISSIONS: MissionDef[] = [
     biome: 'wasteland',
     difficulty: 'Bebas',
     description:
-      'Jelajahi dataran luas dengan siklus pencahayaan dinamis. Hancurkan sarang alien, kumpulkan suplai & kredit, lalu ekstraksi kapan saja.',
-    objective: 'Jelajahi, hancurkan sarang, dan kumpulkan kredit tanpa batas',
+      'Jelajahi peta acak 5 zona saling terhubung (Lapangan, Gudang, Hutan, Gedung, Lautan Kendaraan). Hancurkan peti, kumpulkan drop item, dan ikuti lintasan menyala antar sarang.',
+    objective: 'Jelajahi semua zona, hancurkan sarang & kumpulkan kredit',
     rewardCredits: 350,
-    arenaRadius: 68,
-    terrainHeightAmp: 1.1,
+    arenaRadius: 92,
+    terrainHeightAmp: 0.95,
     waves: [],
-    nestCount: 6,
+    nestCount: 4,
     palette: {
       skyTop: '#182433',
       skyHorizon: '#5f6f7e',

@@ -334,3 +334,76 @@ export function createSkyGradientTexture(topHex: string, horizonHex: string): TH
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+export function createRoadTexture(maxAnisotropy = 4): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#2b2e33';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle asphalt grain
+  for (let i = 0; i < 2400; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.14)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // Worn edge curbs
+  ctx.fillStyle = 'rgba(217, 119, 6, 0.35)';
+  ctx.fillRect(10, 0, 5, size);
+  ctx.fillRect(size - 15, 0, 5, size);
+
+  // Dashed center line
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.55)';
+  for (let y = 12; y < size; y += 64) {
+    ctx.fillRect(size / 2 - 4, y, 8, 34);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createBuildingWallTexture(maxAnisotropy = 4): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#474c54';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 1600; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.12)';
+    ctx.fillRect(x, y, 3, 2);
+  }
+
+  // Concrete horizontal floor slabs
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  for (let y = 0; y < size; y += 64) {
+    ctx.fillRect(0, y, size, 6);
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  for (let y = 6; y < size; y += 64) {
+    ctx.fillRect(0, y, size, 3);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+

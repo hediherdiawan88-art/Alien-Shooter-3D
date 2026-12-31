@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getWeapon } from './data';
-import type { EnemyKind, OperativeDef, WeaponId } from './types';
+import type { BreakableKind, EnemyKind, OperativeDef, WeaponId } from './types';
 
 export interface OperativeRig {
   root: THREE.Group;
@@ -798,3 +798,437 @@ export function buildRockOutcrop(color: string, scale = 1): THREE.Group {
   group.add(main, sub);
   return group;
 }
+
+export function buildTreeProp(isDead: boolean, variant: number, scale = 1): THREE.Group {
+  const group = new THREE.Group();
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: isDead ? '#382f29' : '#4a3525',
+    roughness: 0.92,
+    metalness: 0.05,
+  });
+  const trunkH = (isDead ? 3.8 : 2.6 + (variant % 2) * 0.6) * scale;
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18 * scale, 0.34 * scale, trunkH, 7),
+    trunkMat
+  );
+  trunk.position.set(0, trunkH * 0.5, 0);
+  trunk.castShadow = true;
+  trunk.receiveShadow = true;
+  group.add(trunk);
+
+  if (isDead) {
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + variant;
+      const b = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.05 * scale, 0.12 * scale, 1.8 * scale, 5),
+        trunkMat
+      );
+      b.position.set(Math.cos(a) * 0.55 * scale, trunkH * (0.68 + i * 0.08), Math.sin(a) * 0.55 * scale);
+      b.rotation.z = Math.cos(a) * -0.7;
+      b.rotation.x = Math.sin(a) * 0.7;
+      b.castShadow = true;
+      group.add(b);
+    }
+    return group;
+  }
+
+  const foliageColors = ['#264229', '#1f3a2a', '#2d4728'];
+  const leafMat = new THREE.MeshStandardMaterial({
+    color: foliageColors[variant % foliageColors.length],
+    roughness: 0.86,
+    metalness: 0.04,
+    flatShading: true,
+  });
+  const tiers = 3;
+  for (let i = 0; i < tiers; i++) {
+    const r = (2.1 - i * 0.45) * scale;
+    const h = (2.3 - i * 0.25) * scale;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), leafMat);
+    cone.position.set(0, (2.4 + i * 1.35) * scale, 0);
+    cone.rotation.y = i * 0.7 + variant;
+    cone.castShadow = true;
+    cone.receiveShadow = true;
+    group.add(cone);
+  }
+  return group;
+}
+
+export function buildBuildingProp(
+  variant: number,
+  scale: number,
+  wallTex: THREE.CanvasTexture
+): THREE.Group {
+  const group = new THREE.Group();
+  const widths = [6.2, 5.4, 7.0, 5.8];
+  const depths = [5.6, 6.2, 5.4, 5.8];
+  const heights = [9.5, 13.0, 7.8, 11.4];
+  const w = widths[variant % widths.length] * scale;
+  const d = depths[variant % depths.length] * scale;
+  const h = heights[variant % heights.length] * scale;
+
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: wallTex,
+    roughness: 0.72,
+    metalness: 0.16,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: '#252930',
+    roughness: 0.52,
+    metalness: 0.55,
+  });
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+  body.position.set(0, h * 0.5, 0);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  // Roof parapet & AC unit
+  const parapet = new THREE.Mesh(new THREE.BoxGeometry(w + 0.35, 0.55, d + 0.35), trimMat);
+  parapet.position.set(0, h + 0.275, 0);
+  parapet.castShadow = true;
+  group.add(parapet);
+
+  const acUnit = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.95, 1.2), trimMat);
+  acUnit.position.set(w * 0.18, h + 0.95, -d * 0.15);
+  group.add(acUnit);
+
+  // Ground-floor awning
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(w * 0.65, 0.22, 1.25), trimMat);
+  awning.position.set(0, 2.8, d * 0.5 + 0.6);
+  group.add(awning);
+
+  // Scattered lit office windows (subtle glow)
+  const winMat = new THREE.MeshBasicMaterial({
+    color: variant % 2 === 0 ? '#ffd89b' : '#7dd3fc',
+  });
+  const darkWinMat = new THREE.MeshStandardMaterial({
+    color: '#11161d',
+    roughness: 0.18,
+    metalness: 0.85,
+  });
+  const rows = Math.max(2, Math.floor(h / 2.6));
+  const cols = 3;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const lit = (r * 7 + c * 3 + variant) % 4 === 0;
+      const wx = ((c - 1) * (w * 0.28));
+      const wy = 2.6 + r * 2.2;
+      if (wy > h - 1.2) continue;
+      const wf = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.05, 0.12), lit ? winMat : darkWinMat);
+      wf.position.set(wx, wy, d * 0.5 + 0.04);
+      const wb = wf.clone();
+      wb.position.set(wx, wy, -d * 0.5 - 0.04);
+      group.add(wf, wb);
+    }
+  }
+  return group;
+}
+
+export function buildWarehouseProp(metalTex: THREE.CanvasTexture): THREE.Group {
+  const group = new THREE.Group();
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: metalTex,
+    color: '#6b7280',
+    roughness: 0.58,
+    metalness: 0.52,
+  });
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: '#2d333b',
+    roughness: 0.38,
+    metalness: 0.78,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: '#374151',
+    roughness: 0.62,
+    metalness: 0.45,
+  });
+  const lampMat = new THREE.MeshBasicMaterial({ color: '#fde68a' });
+
+  // Solid side & back walls with wide front bay
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(8.8, 5.2, 0.5), wallMat);
+  backWall.position.set(0, 2.6, -3.5);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+  const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.5, 5.2, 7.2), wallMat);
+  sideL.position.set(-4.2, 2.6, 0);
+  sideL.castShadow = true;
+  sideL.receiveShadow = true;
+  const sideR = sideL.clone();
+  sideR.position.set(4.2, 2.6, 0);
+
+  // Slanted industrial roof panels
+  const roofL = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.32, 7.8), roofMat);
+  roofL.position.set(-2.25, 5.85, 0);
+  roofL.rotation.z = 0.28;
+  roofL.castShadow = true;
+  const roofR = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.32, 7.8), roofMat);
+  roofR.position.set(2.25, 5.85, 0);
+  roofR.rotation.z = -0.28;
+  roofR.castShadow = true;
+
+  // Front steel gantry beam & door pillars
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.55, 0.55), steelMat);
+  beam.position.set(0, 4.95, 3.5);
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.16, 0.35), lampMat);
+  lamp.position.set(0, 4.65, 3.5);
+
+  group.add(backWall, sideL, sideR, roofL, roofR, beam, lamp);
+  return group;
+}
+
+export function buildWreckedVehicleProp(
+  kind: 'car_sedan' | 'car_truck' | 'car_bus',
+  variant: number
+): THREE.Group {
+  const group = new THREE.Group();
+  const paintPalette = ['#7c2d12', '#3f3f46', '#1e3a5f', '#4a4e3b'];
+  const paintMat = new THREE.MeshStandardMaterial({
+    color: paintPalette[variant % paintPalette.length],
+    roughness: 0.68,
+    metalness: 0.42,
+  });
+  const rustMat = new THREE.MeshStandardMaterial({
+    color: '#3b2419',
+    roughness: 0.9,
+    metalness: 0.25,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: '#0f172a',
+    roughness: 0.2,
+    metalness: 0.85,
+  });
+  const wheelMat = new THREE.MeshStandardMaterial({
+    color: '#18181b',
+    roughness: 0.92,
+    metalness: 0.08,
+  });
+
+  if (kind === 'car_sedan') {
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.72, 4.1), paintMat);
+    chassis.position.set(0, 0.68, 0);
+    chassis.castShadow = true;
+    chassis.receiveShadow = true;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.64, 2.05), glassMat);
+    cabin.position.set(0, 1.32, -0.2);
+    cabin.castShadow = true;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.14, 1.9), rustMat);
+    roof.position.set(0, 1.66, -0.2);
+    group.add(chassis, cabin, roof);
+
+    for (const [wx, wz] of [[-0.95, 1.25], [0.95, 1.25], [-0.95, -1.25], [0.95, -1.25]]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.28, 10), wheelMat);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(wx, 0.38, wz);
+      group.add(w);
+    }
+    // Broken amber hazard light on some cars
+    if (variant % 2 === 0) {
+      const hl = new THREE.Mesh(
+        new THREE.BoxGeometry(0.34, 0.16, 0.1),
+        new THREE.MeshBasicMaterial({ color: '#f59e0b' })
+      );
+      hl.position.set(-0.56, 0.74, 2.06);
+      group.add(hl);
+    }
+  } else if (kind === 'car_truck') {
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.75, 2.1), paintMat);
+    cab.position.set(0, 1.4, 1.45);
+    cab.castShadow = true;
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.95, 3.6), rustMat);
+    bed.position.set(0, 1.02, -1.35);
+    bed.castShadow = true;
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.65, 0.12), glassMat);
+    windshield.position.set(0, 1.75, 2.52);
+    group.add(cab, bed, windshield);
+    for (const [wx, wz] of [[-1.18, 1.5], [1.18, 1.5], [-1.18, -0.6], [1.18, -0.6], [-1.18, -2.3], [1.18, -2.3]]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.34, 10), wheelMat);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(wx, 0.48, wz);
+      group.add(w);
+    }
+  } else {
+    // Ruined bus hull
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(2.55, 2.35, 6.8), paintMat);
+    hull.position.set(0, 1.65, 0);
+    hull.castShadow = true;
+    hull.receiveShadow = true;
+    const windows = new THREE.Mesh(new THREE.BoxGeometry(2.62, 0.82, 5.8), glassMat);
+    windows.position.set(0, 2.02, 0);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.2, 6.5), rustMat);
+    roof.position.set(0, 2.86, 0);
+    group.add(hull, windows, roof);
+    for (const [wx, wz] of [[-1.28, 2.0], [1.28, 2.0], [-1.28, -2.0], [1.28, -2.0]]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.36, 10), wheelMat);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(wx, 0.5, wz);
+      group.add(w);
+    }
+  }
+
+  // Slight dramatic tilt on wrecked hulls
+  group.rotation.z = ((variant % 3) - 1) * 0.08;
+  group.rotation.x = (variant % 2 === 0 ? 1 : -1) * 0.04;
+  return group;
+}
+
+export function buildStreetLampProp(): THREE.Group {
+  const group = new THREE.Group();
+  const poleMat = new THREE.MeshStandardMaterial({ color: '#2b3036', roughness: 0.45, metalness: 0.78 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 5.4, 6), poleMat);
+  pole.position.set(0, 2.7, 0);
+  pole.castShadow = true;
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.1, 0.14), poleMat);
+  arm.position.set(0.6, 5.35, 0);
+  const bulb = new THREE.Mesh(
+    new THREE.BoxGeometry(0.45, 0.12, 0.28),
+    new THREE.MeshBasicMaterial({ color: '#fde68a' })
+  );
+  bulb.position.set(1.1, 5.25, 0);
+  group.add(pole, arm, bulb);
+  return group;
+}
+
+export function buildBreakableProp(kind: BreakableKind): THREE.Group {
+  const group = new THREE.Group();
+  if (kind === 'wood_crate') {
+    const wood = new THREE.MeshStandardMaterial({ color: '#8a5a36', roughness: 0.88, metalness: 0.05 });
+    const trim = new THREE.MeshStandardMaterial({ color: '#5c3a21', roughness: 0.9, metalness: 0.05 });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.1, 1.25), wood);
+    box.position.set(0, 0.55, 0);
+    box.castShadow = true;
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.14, 1.3), trim);
+    strap.position.set(0, 0.55, 0);
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 1.3), trim);
+    lid.position.set(0, 1.06, 0);
+    group.add(box, strap, lid);
+    return group;
+  }
+
+  if (kind === 'supply_crate') {
+    const caseMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.6 });
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: '#fbbf24',
+      emissive: '#f59e0b',
+      emissiveIntensity: 1.5,
+      roughness: 0.3,
+    });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.92, 0.98), caseMat);
+    box.position.set(0, 0.46, 0);
+    box.castShadow = true;
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.14, 1.02), glowMat);
+    strip.position.set(0, 0.66, 0);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.16), caseMat);
+    handle.position.set(0, 0.98, 0);
+    group.add(box, strip, handle);
+    return group;
+  }
+
+  if (kind === 'bio_pod') {
+    const podMat = new THREE.MeshStandardMaterial({
+      color: '#3f6212',
+      emissive: '#84cc16',
+      emissiveIntensity: 1.8,
+      roughness: 0.25,
+    });
+    const baseMat = new THREE.MeshStandardMaterial({ color: '#1f2920', roughness: 0.72, metalness: 0.15 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.72, 0.35, 8), baseMat);
+    base.position.set(0, 0.175, 0);
+    const egg = new THREE.Mesh(new THREE.SphereGeometry(0.52, 10, 10), podMat);
+    egg.scale.set(0.85, 1.32, 0.85);
+    egg.position.set(0, 0.76, 0);
+    egg.castShadow = true;
+    group.add(base, egg);
+    return group;
+  }
+
+  // scrap_box (generator / battery box)
+  const bodyMat = new THREE.MeshStandardMaterial({ color: '#27303a', roughness: 0.5, metalness: 0.72 });
+  const cellMat = new THREE.MeshStandardMaterial({
+    color: '#38bdf8',
+    emissive: '#0ea5e9',
+    emissiveIntensity: 2.0,
+    roughness: 0.2,
+  });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.98, 0.88), bodyMat);
+  body.position.set(0, 0.49, 0);
+  body.castShadow = true;
+  const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.72, 8), cellMat);
+  cell.position.set(0, 0.96, 0);
+  group.add(body, cell);
+  return group;
+}
+
+export function buildPathChevron(): THREE.Group {
+  const group = new THREE.Group();
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0.95);
+  shape.lineTo(0.85, -0.35);
+  shape.lineTo(0.45, -0.35);
+  shape.lineTo(0, 0.32);
+  shape.lineTo(-0.45, -0.35);
+  shape.lineTo(-0.85, -0.35);
+  shape.closePath();
+
+  const geo = new THREE.ShapeGeometry(shape);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    color: '#f59e0b',
+    transparent: true,
+    opacity: 0.75,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const arrow = new THREE.Mesh(geo, mat);
+  group.add(arrow);
+  return group;
+}
+
+export function buildCheckpointBeacon(color: string): {
+  group: THREE.Group;
+  ring: THREE.Mesh;
+  pillar: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+} {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+
+  const base = new THREE.Mesh(
+    new THREE.RingGeometry(2.6, 3.2, 32),
+    mat
+  );
+  base.rotation.x = -Math.PI / 2;
+  base.position.y = 0.08;
+
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.12, 8, 28), mat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 1.4;
+
+  const pillar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.45, 1.35, 16, 16, 1, true),
+    new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  pillar.position.y = 8;
+
+  group.add(base, ring, pillar);
+  return { group, ring, pillar, mat };
+}
+
