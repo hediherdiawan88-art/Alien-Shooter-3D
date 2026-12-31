@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {clearRuinLane,ruinWalkNext,ruinRoomCenters,resolveRuinMove,containsRuin,toWorld,type RuinPlan} from '../src/game/ruin.ts';
 import {decideCompanion,distance,type CompanionInput} from '../src/game/survivorAi.ts';
-const plans:RuinPlan[]=[{x:20,z:30,yaw:Math.PI/2},{x:0,z:0,yaw:0,bunker:true}];
+const plans:RuinPlan[]=[{x:20,z:30,yaw:Math.PI/2},{x:0,z:0,yaw:0,bunker:true},{x:0,z:0,yaw:0,bunker:true,lab:true}];
 test('wall visibility uses exact solid geometry even in rotated levels',()=>{
  for(const p of plans){
   const a=toWorld(p,{x:0,z:p.bunker?21:10}),b=toWorld(p,{x:0,z:p.bunker?11:0});
   assert.equal(clearRuinLane(p,a,b),false);
-  const portalX=p.bunker?14:8;
+  const portalX=p.lab?-15:p.bunker?14:8;
   assert.equal(clearRuinLane(p,toWorld(p,{x:portalX,z:p.bunker?18:7}),toWorld(p,{x:portalX,z:p.bunker?14:3}),.719),true);
  }
 });

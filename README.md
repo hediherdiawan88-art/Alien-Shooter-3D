@@ -61,3 +61,13 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - Room navigation follows a graph of corridor openings and keeps manual joystick/keyboard priority. Existing blackout, return arrows and all gameplay content remain.
 - The menu now uses the selected character's original idle animation, with held equipment and physical flashlight prop hidden. Stage illumination remains; gameplay appearance is unchanged.
 - Same signed test application ID, version code 8; update in place. 
+
+### Deep Sector (0.8.0)
+- Free Roam: reach B1 through the ruined station, restore its generator, then approach the purple-lit steps in the final B1 chamber (purple radar marker) to descend into B2 Deep Sector. B2 has five separate research rooms, mirrored corridor openings, proximity-operated illuminated sliding doors, animated monitoring screens, specimen chambers, and a reactor encounter. The green exit markers still lead back to B1 and then the outdoor world. Manual transitions; HP, items, enemies and room progress survive transitions within one run.
+- B1/B2 radar reveals visited rooms and shades cleared rooms green. Corridor Sense paths use the same solid-wall geometry, including the mirrored B2 corridors, keeping manual joystick priority.
+- Four new artist-authored fictional sci-fi visual props (three PBR) replace earlier models; geometry/appearance only, equipment statistics unchanged. Heavy visual retained and subdued; details in WEAPON-ART-ASSETS.md.
+- Seven CC0 Poly Haven artist-made vehicles and industrial/lab props, with embedded compressed maps and local loading; provenance: public/models/deep-sector/CREDITS.txt.
+- Ten CC0 Zombie Apocalypse Kit GLBs (four survivors, two dogs, four infected variants) retain authored skin animations. Passive randomized lab visitors and selected lab enemies use these models; [credits](DEEP-ACTORS-CREDITS.md).
+- Three.Quarks 0.18.0, MIT, adds bounded cosmetic dust, steam, glow and electric sparks, with a reduced emitter budget on software rendering. [Credits](DEEP-VFX-LICENSES.md).
+- Outdoor Free Roam cycles through day, rain, dusk, night, mist with smooth lighting/fog; rain is hidden indoors. Campaign and underground power levels retain their original lighting behaviour.
+- Android version code 9, same offline package ID and test key. No Internet permission or remote asset loading.

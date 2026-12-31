@@ -32,3 +32,39 @@ f3af270c80f38f782fae2689a4ba7ebb2bbccee23dbb11fd8d341d2cfd06ed94  public/models/
 d249dddf433609cccf01d1abe4f8f13d9eee4e1ba33a4bd9617598e6e6a0af60  public/models/weapons/rifle.glb
 0370edb381d2f298efbc9ac7dd4ec11d22d3b0137bb135df1b89a2a284af9125  public/models/weapons/shotgun.glb
 4a92c6765ce2e7688afd962ec1b741c95ace183a90d448d7e094a342d62114f2  public/models/weapons/smg.glb
+
+## Deep Sector (0.8) visual refresh
+
+Three new fictional sci-fi meshes are artist-authored by Quaternius, from
+[Sci-Fi Essentials Kit](https://quaternius.com/packs/scifiessentialskit.html)
+(CC0 1.0). Their original embedded PBR color, normal and metallic/roughness
+maps are preserved in local GLBs obtained from the
+[pinned redistributable mirror](https://github.com/Touhid-HZ/shooter-asset-library/tree/1009454e3be1490de7e25a14191a3f3248b06a6d/assets/sci-fi).
+The rifle, compact and long sci-fi visual skins come from the following
+source paths, respectively:
+
+- `rifle-deep-pbr.glb`: `q-scifi-ess-gun-rifle.glb`
+- `compact-deep-pbr.glb`: `q-scifi-ess-gun-pistol.glb` (compact dual visual).
+- `plasma-deep-pbr.glb`: `q-scifi-ess-gun-sniper.glb` (reimagined as a
+  long-profile fictional energy prop; a restrained blue material emission at runtime).
+
+The new `scatter-deep.glb` is artist **burunduk**'s
+[Sci-Fi Shotgun](https://poly.pizza/m/e1AuzGo7dL), licensed under
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The
+[original published GLB](https://static.poly.pizza/74ec40fe-8c6f-4946-8053-38899c85af88.glb)
+is unmodified; runtime rendering changes its surface colors, roughness,
+metalness, scale and orientation. Attribution does not imply endorsement.
+The older fictional heavy prop is retained, with toned-down colors and
+smaller status lights. Older meshes remain in this repository for
+compatibility/history, but the four updated local files are the active skins.
+No weapon behavior, game effect marker, balance or collisions were changed.
+
+Sketchfab candidate downloads required authentication (HTTP 401); no assets
+were fetched from that service. Only the directly accessible licensed models
+above are included.
+
+### SHA-256
+1533ccc31a35d39f3e6392f556c4096b93723bc5728b3fca556cca66ff0f81bc  public/models/weapons/compact-deep-pbr.glb
+dd63ef1a92989d7c5414ebc63bc0cdee5490636f3ca0cfb1ae0de5c9f411ee88  public/models/weapons/plasma-deep-pbr.glb
+8e18f5fc2f3864ed0cf4ae5613afa30ac630cad44608e34039be91893535e583  public/models/weapons/rifle-deep-pbr.glb
+c88b4e2c5b2b73ddbc79d9c89c8eec1d7ff6c2e37f5cb212ea505760bae29784  public/models/weapons/scatter-deep.glb

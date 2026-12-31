@@ -3,7 +3,10 @@
 import * as THREE from 'three';
 import type { Point } from './survivorAi';
 import { buildPathChevron } from './models';
-export interface RuinPlan {x:number;z:number;yaw:number;bunker?:boolean}
+import {addDeepProp,makeDeepScreen,type DeepScreen} from './deepProps';
+import {DeepVfx,type DeepVfxPoint} from './deepVfx';
+import {loadDeepActor,type DeepActor,type DeepActorKind} from './deepActors';
+export interface RuinPlan {x:number;z:number;yaw:number;bunker?:boolean;lab?:boolean}
 export interface RuinWall {x:number;z:number;w:number;d:number;h:number}
 export const RUIN_WIDTH=24, RUIN_DEPTH=30;
 export const RUIN_WALLS:RuinWall[]=[
@@ -20,12 +23,16 @@ export const BUNKER_WALLS:RuinWall[]=[
  {x:-5,z:16,w:30,d:.75,h:6.4},{x:5,z:6,w:30,d:.75,h:6.4},
  {x:-5,z:-4,w:30,d:.75,h:6.4},{x:5,z:-14,w:30,d:.75,h:6.4},
 ];
+export const LAB_Y=-24,LAB_STAIRS={x:13,z:-22},LAB_RETURN={x:13,z:-19.6};
+export const LAB_WALLS=BUNKER_WALLS.map((w,i)=>i>=5?{...w,x:-w.x}:w);
+export const LAB_PORTALS=[{x:-15,z:16},{x:15,z:6},{x:-15,z:-4},{x:15,z:-14}];
+export const LAB_ROOM_NAMES=['Airlock','Ruang kontrol','Bio Lab','Ruang isolasi','Reaktor'];
 export const BUNKER_ENTRANCE={x:0,z:24},BUNKER_EXIT={x:0,z:27.4},BUNKER_GENERATOR={x:-14,z:-22};
 export const BUNKER_ENEMIES:Point[]=[{x:-13,z:21},{x:14,z:21},{x:15,z:10},{x:1,z:11},{x:-14,z:10},{x:-15,z:0},{x:0,z:0},{x:14,z:0},{x:15,z:-9},{x:0,z:-9},{x:-14,z:-10},{x:-15,z:-22},{x:0,z:-22},{x:14,z:-22}];
 export const BUNKER_CRATES:Point[]=[{x:-17,z:22},{x:17,z:12},{x:-17,z:0},{x:17,z:-9},{x:13,z:-23},{x:-7,z:-23}];
 export const BUNKER_ROUTE:Point[]=[{x:-14,z:-22},{x:-14,z:-9},{x:14,z:-9},{x:14,z:0},{x:-14,z:0},{x:-14,z:10},{x:14,z:10},{x:14,z:21},{x:0,z:21},{x:0,z:28}];
 export const RUIN_STAIRS={x:0,z:-12};
-const wallsFor=(p:RuinPlan)=>p.bunker?BUNKER_WALLS:RUIN_WALLS;
+const wallsFor=(p:RuinPlan)=>p.lab?LAB_WALLS:p.bunker?BUNKER_WALLS:RUIN_WALLS;
 export function bunkerRoom(z:number){return z>16?0:z>6?1:z>-4?2:z>-14?3:4;}
 export function bunkerWaypoint(from:Point,to:Point):Point|null{
  const a=bunkerRoom(from.z),b=bunkerRoom(to.z);
@@ -82,7 +89,7 @@ export function ruinRoomCenters(p:RuinPlan):Point[]{
 export function ruinWalkNext(p:RuinPlan,from:Point,to:Point):Point|null {
  const pad=.719;
  if(clearRuinLane(p,from,to,pad))return to;
- const portals=p.bunker?[{x:14,z:16},{x:-14,z:6},{x:14,z:-4},{x:-14,z:-14}]:
+ const portals=p.lab?LAB_PORTALS:p.bunker?[{x:14,z:16},{x:-14,z:6},{x:14,z:-4},{x:-14,z:-14}]:
    [{x:8,z:5},{x:-8,z:-5},{x:0,z:15}];
  const nodes=[from,to,...portals.flatMap(q=>[-2,2].map(d=>toWorld(p,{x:q.x,z:q.z+d})))];
  const dist=nodes.map(()=>Infinity),prev=nodes.map(()=>-1),used=new Set<number>();dist[0]=0;
@@ -130,20 +137,20 @@ export function wallCircles(p:RuinPlan){
   return Array.from({length:n},(_,i)=>({...toWorld(p,{x:w.x+(w.w>w.d?((i+.5)/n-.5)*w.w:0),z:w.z+(w.d>=w.w?((i+.5)/n-.5)*w.d:0)}),radius:.48}));
  });
 }
-export interface RuinVisual {group:THREE.Group;walls:THREE.Mesh[];arrows:THREE.Group[];power:(on:boolean)=>void;dispose:()=>void}
-export function buildRuin(p:RuinPlan):RuinVisual{
- const group=new THREE.Group();group.position.set(p.x,p.bunker?BUNKER_Y:0,p.z);group.rotation.y=p.yaw;
+export interface RuinVisual {group:THREE.Group;walls:THREE.Mesh[];arrows:THREE.Group[];power:(on:boolean)=>void;update?:(dt:number,actors:Point[])=>void;dispose:()=>void}
+export function buildRuin(p:RuinPlan,lowDetail=false):RuinVisual{
+ const group=new THREE.Group();group.position.set(p.x,p.lab?LAB_Y:p.bunker?BUNKER_Y:0,p.z);group.rotation.y=p.yaw;
  const loader=new THREE.TextureLoader(),textures=new Set<THREE.Texture>();
  const tex=(name:string,srgb:boolean)=>{const t=loader.load('/models/environment/ruin/'+name);t.wrapS=t.wrapT=THREE.RepeatWrapping;if(srgb)t.colorSpace=THREE.SRGBColorSpace;textures.add(t);return t;};
  const brick=tex('brick.jpg',true),normal=tex('brick-normal.jpg',false),trim=tex('trim.jpg',true);
  const mats=new Set<THREE.Material>();
  const material=(args:THREE.MeshStandardMaterialParameters)=>{const m=new THREE.MeshStandardMaterial(args);mats.add(m);return m;};
- const concrete=material({color:p.bunker?'#454a50':'#665f58',roughness:1,map:trim});
+ const concrete=material({color:p.lab?'#233c45':p.bunker?'#454a50':'#665f58',roughness:1,map:trim});
  const rust=material({color:'#52463a',metalness:.32,roughness:.9});
  const soot=material({color:'#332f29',roughness:1});
  const light=material({color:'#4ade80',emissive:'#22c55e',emissiveIntensity:2.6,roughness:.4});
  const lamp=material({color:'#fff3ba',emissive:'#f59e0b',emissiveIntensity:2.2});
- const floorMat=material({color:p.bunker?'#55616a':'#595a52',roughness:1,map:trim});
+ const floorMat=material({color:p.lab?'#8ea7b2':p.bunker?'#55616a':'#595a52',roughness:1,map:trim});
  const block=(x:number,y:number,z:number,w:number,h:number,d:number,mat:THREE.Material)=>{
   const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);b.position.set(x,y,z);b.castShadow=true;b.receiveShadow=true;group.add(b);return b;
  };
@@ -153,7 +160,7 @@ export function buildRuin(p:RuinPlan):RuinVisual{
  wallsFor(p).forEach((w,i)=>{
   const tm=brick.clone(),nm=normal.clone();textures.add(tm);textures.add(nm);
   tm.repeat.set(Math.max(w.w,w.d)/2.8,w.h/2.8);nm.repeat.copy(tm.repeat);
-  const m=material({color:p.bunker?'#84929b':'#b5aba1',map:tm,normalMap:nm,normalScale:new THREE.Vector2(.45,.45),roughness:.99,transparent:true});
+  const m=material({color:p.lab?'#849eae':p.bunker?'#84929b':'#b5aba1',map:tm,normalMap:nm,normalScale:new THREE.Vector2(.45,.45),roughness:.99,transparent:true});
   const wall=block(w.x,w.h/2+.08,w.z,w.w,w.h,w.d,m);walls.push(wall);
   // Concrete footing and individual ruined upper masonry, all noncolliding decoration.
   block(w.x,.28,w.z,w.w+.08,.44,w.d+.08,concrete);
@@ -207,10 +214,12 @@ export function buildRuin(p:RuinPlan):RuinVisual{
      const junk=block(x,.36,z,.9,.72,1.35,i%3===0?rust:concrete);junk.rotation.y=.32*i;
    }
    // Generator and cyan interaction marker, at the last room.
+   if(!p.lab){
    block(BUNKER_GENERATOR.x,.8,BUNKER_GENERATOR.z,1.65,1.6,1.15,rust);
    block(BUNKER_GENERATOR.x,1.9,BUNKER_GENERATOR.z,.85,.6,.68,light);
    const ring=new THREE.Mesh(new THREE.RingGeometry(1.4,1.65,36),new THREE.MeshBasicMaterial({color:'#38bdf8',side:THREE.DoubleSide,transparent:true,opacity:.85}));
    ring.rotation.x=-Math.PI/2;ring.position.set(BUNKER_GENERATOR.x,.20,BUNKER_GENERATOR.z);group.add(ring);mats.add(ring.material);
+   }
    block(0,4.0,26,6.4,.55,1,rust);
    for(const x of [-3.2,3.2]){block(x,2,26,.32,4,.85,rust);block(x,3.2,26.4,.25,.6,.3,light);}
  }
@@ -222,7 +231,7 @@ export function buildRuin(p:RuinPlan):RuinVisual{
    ring.rotation.x=-Math.PI/2;ring.position.set(0,.5,-12);group.add(ring);mats.add(ring.material);
  }
  // Permanent luminous return arrows, following the actual corridor openings.
- const nodes=p.bunker?BUNKER_ROUTE:[{x:-8,z:-12},{x:-8,z:-2},{x:8,z:0},{x:8,z:9},{x:0,z:10},{x:0,z:18}];
+ const nodes=p.lab?BUNKER_ROUTE.map(v=>({x:-v.x,z:v.z})):p.bunker?BUNKER_ROUTE:[{x:-8,z:-12},{x:-8,z:-2},{x:8,z:0},{x:8,z:9},{x:0,z:10},{x:0,z:18}];
  const arrows:THREE.Group[]=[],generatorArrows:THREE.Group[]=[];
  for(let j=0;j<nodes.length-1;j++){
   const a=nodes[j],b=nodes[j+1],dx=b.x-a.x,dz=b.z-a.z,steps=Math.max(2,Math.ceil(Math.hypot(dx,dz)/3));
@@ -231,7 +240,7 @@ export function buildRuin(p:RuinPlan):RuinVisual{
    arrow.position.set(a.x+dx*t,.19,a.z+dz*t);arrow.rotation.y=Math.atan2(dx,dz)+Math.PI;
    const m=(arrow.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial;m.color.set('#34d399');m.opacity=.8;
    group.add(arrow);arrows.push(arrow);mats.add(m);
-   if(p.bunker){
+   if(p.bunker&&!p.lab){
     const guide=buildPathChevron(),norm=Math.hypot(dx,dz)||1;
     guide.position.set(arrow.position.x+dz/norm*.95,.20,arrow.position.z-dx/norm*.95);
     guide.scale.setScalar(.72);guide.rotation.y=arrow.rotation.y+Math.PI;guide.visible=false;
@@ -243,6 +252,116 @@ export function buildRuin(p:RuinPlan):RuinVisual{
  const exitLight=new THREE.PointLight('#34d399',22,12,2);exitLight.position.set(0,3.3,p.bunker?26:15);group.add(exitLight);
  const powered:THREE.PointLight[]=[];
  if(p.bunker){for(const z of [-22,-8,1,11,21]){const pot=new THREE.PointLight(z%2?'#78baff':'#ffb471',22,14,2);pot.position.set(z%2?-12:12,4.1,z);group.add(pot);powered.push(pot);}}
- const power=(on:boolean)=>{if(!p.bunker)return;lamp.emissiveIntensity=on?2.2:0;powered.forEach(l=>l.intensity=on?22:0);exitLight.intensity=on?22:9;generatorArrows.forEach(a=>a.visible=!on);};
- return {group,walls,arrows,power,dispose(){group.removeFromParent();group.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose()});mats.forEach(m=>m.dispose());textures.forEach(t=>t.dispose())}};
+ const screens:DeepScreen[]=[];
+ let deepFx:DeepVfx|null=null;
+ const passiveActors:{actor:DeepActor;x:number;z:number;phase:number}[]=[];
+ let disposed=false,passiveAge=0;
+ const doors:{a:THREE.Group;b:THREE.Group;indicator:THREE.MeshStandardMaterial;x:number;z:number;open:number}[]=[];
+ if(p.bunker&&!p.lab){
+   const hatch=material({color:'#435766',metalness:.78,roughness:.45});
+   const entryGlow=material({color:'#b6e7ff',emissive:'#38bdf8',emissiveIntensity:3});
+   for(let i=0;i<5;i++)block(LAB_STAIRS.x,.13+i*.08,LAB_STAIRS.z+(i-2)*.42,4.6,.2+i*.12,.42,hatch);
+   block(LAB_STAIRS.x-2.4,1.6,LAB_STAIRS.z,.28,3.2,3.0,entryGlow);block(LAB_STAIRS.x+2.4,1.6,LAB_STAIRS.z,.28,3.2,3.0,entryGlow);
+   const ring=new THREE.Mesh(new THREE.RingGeometry(2,2.17,40),new THREE.MeshBasicMaterial({color:'#a78bfa',side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.set(LAB_STAIRS.x,.65,LAB_STAIRS.z);group.add(ring);mats.add(ring.material);
+ }
+ if(p.lab){
+   const steel=material({color:'#293b49',metalness:.65,roughness:.57}),edge=material({color:'#778a96',metalness:.62,roughness:.48});
+   const teal=material({color:'#67e8f9',emissive:'#06b6d4',emissiveIntensity:2.8}),amber=material({color:'#fde68a',emissive:'#f59e0b',emissiveIntensity:2.1});
+   const makeLocal=(root:THREE.Group,x:number,y:number,z:number,w:number,h:number,d:number,mat:THREE.Material)=>{
+     const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);return mesh;
+   };
+   for(const q of LAB_PORTALS){
+     const x=q.x,z=q.z;
+     block(x,5.1,z,10,.52,.8,edge);for(const off of [-4.8,4.8]){block(x+off,2.55,z,.48,5.1,.9,steel);block(x+off,4.7,z-.48,.28,.36,.08,teal);}
+     const indicator=material({color:'#fbbf24',emissive:'#f59e0b',emissiveIntensity:2.3});
+     block(x,5.15,z-.5,2.3,.17,.11,indicator);
+     const a=new THREE.Group(),b=new THREE.Group();a.name='lab-door-left';b.name='lab-door-right';group.add(a,b);
+     for(const [panel,sign] of [[a,-1],[b,1]] as const){
+       makeLocal(panel,0,2.5,0,4.65,4.8,.3,steel);
+       makeLocal(panel,0,2.5,-.18,4.25,4.4,.09,edge);
+       for(const dy of [1.1,3.8])makeLocal(panel,0,dy,-.24,4.1,.18,.08,steel);
+       makeLocal(panel,sign*1.8,2.5,-.25,.12,2.3,.09,teal);
+     }
+     a.position.set(x-2.35,0,z);b.position.set(x+2.35,0,z);
+     doors.push({a,b,indicator,x,z,open:0});
+   }
+   // Five themed laboratories: side-mounted benches, pods and reactor housing, never on center travel lanes.
+   for(const z of [21,11,1,-9,-21]){
+     // Color-coded room floor borders and emissive cable runs remain legible during traversal.
+     const accent=z===1?'#2dd4bf':z===-21?'#fbbf24':'#38bdf8';
+     const band=material({color:accent,emissive:accent,emissiveIntensity:1.45,roughness:.55});
+     for(const x of [-8,8])block(x,.135,z,.10,.015,6.2,band);
+     const roomLight=new THREE.PointLight(accent,38,18,2);roomLight.position.set(0,4.5,z);group.add(roomLight);
+     for(const x of [-17,17]){
+       block(x,1.05,z,3.5,.25,3.8,edge);block(x,.55,z,3.3,.85,3.5,steel);
+       const screen=makeDeepScreen({width:2.6,height:1.25,seed:Math.floor(x*39+z*17)});
+       screen.group.position.set(x,1.85,z-1.2);group.add(screen.group);screens.push(screen);
+       if(z===1)addDeepProp(group,'chemistry_set',{x,y:1.18,z:z+.2,width:2.5,height:1.3,depth:1.6,yaw:.25});
+       addDeepProp(group,'utility_box_01',{x:x>0?19: -19,y:.12,z:z+2.3,width:.8,height:1.45,depth:1.1,yaw:x>0?-Math.PI/2:Math.PI/2});
+       block(x,4.8,z,4.0,.14,.22,amber);
+     }
+   }
+   for(const [x,z] of [[-11,21],[11,11],[-11,-9],[12,-21]]) {
+     if(z===21||z===-9)addDeepProp(group,'hand_truck',{x,y:.12,z,width:.9,height:1.8,depth:1.25,yaw:.45});
+     addDeepProp(group,'plastic_crate_02',{x:x+1.4,y:.12,z,width:1.1,height:.7,depth:1.2});
+   }
+   // Rounded transparent specimen chambers, decorative science-fiction props.
+   const glass=material({color:'#5fe1c5',metalness:.16,roughness:.12,transparent:true,opacity:.25,depthWrite:false});
+   const podRim=material({color:'#6c7f91',metalness:.7,roughness:.4});
+   for(const x of [-10,10]){
+     const z=1;
+     for(const y of [.3,4.1]){
+       const cap=new THREE.Mesh(new THREE.CylinderGeometry(1.5,1.5,.5,24),podRim);cap.position.set(x,y,z);group.add(cap);
+     }
+     const chamber=new THREE.Mesh(new THREE.CylinderGeometry(1.27,1.27,3.6,24,1,true),glass);chamber.position.set(x,2.2,z);group.add(chamber);
+     const core=new THREE.Mesh(new THREE.IcosahedronGeometry(.72,1),teal);core.position.set(x,2.1,z);group.add(core);
+   }
+   const reactor=new THREE.Mesh(new THREE.TorusGeometry(1.5,.18,8,40),teal);reactor.position.set(0,2.9,-23.5);group.add(reactor);
+   for(const x of [-4,4])block(x,2.5,-24.8,2.4,4.8,.6,steel);
+   for(const x of [-4,4])block(x,3.6,-24.4,1.5,.4,.2,amber);
+ }
+ if(p.bunker){
+   const points:DeepVfxPoint[]=p.lab?[
+     {x:-10,y:1.5,z:1,kind:'aura'},{x:10,y:1.5,z:1,kind:'aura'},
+     {x:-17,y:2,z:-21,kind:'spark'},{x:17,y:2,z:11,kind:'spark'},
+     {x:-18,y:2.5,z:-9,kind:'steam'},{x:18,y:2.5,z:21,kind:'steam'},
+     {x:0,y:1,z:-23,kind:'aura'},{x:0,y:2,z:11,kind:'dust'},
+   ]:[{x:-14,y:1.8,z:-22,kind:'spark'},{x:17,y:2,z:21,kind:'steam'},{x:-17,y:1.3,z:0,kind:'dust'},{x:17,y:2,z:-9,kind:'spark'}];
+   deepFx=new DeepVfx(points,lowDetail);group.add(deepFx.group);
+   if(!p.lab)for(const [x,z] of [[-18,21],[18,11],[-18,-9]]){
+     const screen=makeDeepScreen({width:2.3,height:1.25,seed:z*32});
+     screen.group.position.set(x,2.4,z);screen.group.rotation.y=x>0?-Math.PI/2:Math.PI/2;group.add(screen.group);screens.push(screen);
+   }
+ }
+ if(p.lab){
+   // Noncombat artist-authored survivors and a dog near the safe visiting airlock. No gameplay collision.
+   const visitors:DeepActorKind[]=['survivor-lis','survivor-matt','survivor-sam','survivor-shaun'];
+   const choices=visitors.sort(()=>Math.random()-.5).slice(0,2);
+   const placements=[{kind:choices[0],x:-6,z:24},{kind:choices[1],x:6,z:24},{kind:(Math.random()<.5?'shepherd':'pug') as DeepActorKind,x:-5,z:23}];
+   placements.forEach((v,i)=>{void loadDeepActor(v.kind).then(actor=>{
+     if(!actor)return;if(disposed){actor.dispose();return;}
+     actor.group.position.set(v.x,.12,v.z);actor.group.rotation.y=i%2?-.6:.7;group.add(actor.group);
+     passiveActors.push({actor,x:v.x,z:v.z,phase:i*2.1});
+   });});
+ }
+ let poweredNow=true;
+ const update=(dt:number,actors:Point[])=>{
+   for(const screen of screens)screen.update(dt,poweredNow);deepFx?.update(dt);
+   passiveAge+=Math.min(dt,.1);
+   for(const v of passiveActors){
+     const walking=Math.sin(passiveAge*.24+v.phase)>0.65;
+     const t=passiveAge*.65+v.phase;
+     if(walking){v.actor.group.position.x=v.x+Math.sin(t)*.7;v.actor.group.position.z=v.z+Math.cos(t)*.5;v.actor.group.rotation.y=t;}
+     v.actor.update(dt,walking?.55:0);
+   }
+   for(const d of doors){
+     const near=actors.some(p=>Math.hypot(p.x-d.x,p.z-d.z)<7.2);
+     const desired=near||!poweredNow?1:0;
+     d.open=THREE.MathUtils.clamp(d.open+Math.sign(desired-d.open)*Math.min(Math.abs(desired-d.open),Math.min(.1,dt)*3.7),0,1);
+     d.a.position.x=d.x-2.35-4.65*d.open;d.b.position.x=d.x+2.35+4.65*d.open;d.a.userData.open=d.open;d.b.userData.open=d.open;
+     d.indicator.color.set(d.open>.92?'#34d399':'#fbbf24');d.indicator.emissive.set(d.open>.92?'#10b981':'#f59e0b');
+   }
+ };
+ const power=(on:boolean)=>{poweredNow=on;deepFx?.setPower(on);if(!p.bunker)return;lamp.emissiveIntensity=on?2.2:0;powered.forEach(l=>l.intensity=on?22:0);exitLight.intensity=on?22:9;generatorArrows.forEach(a=>a.visible=!on);};
+ return {group,walls,arrows,power,update,dispose(){disposed=true;for(const v of passiveActors)v.actor.dispose();deepFx?.dispose();for(const screen of screens)screen.dispose();group.removeFromParent();group.traverse(o=>{if(o.userData.deepAsset)o.userData.deepDisposed=true;if(o instanceof THREE.Mesh&&!o.userData.deepShared)o.geometry.dispose()});mats.forEach(m=>m.dispose());textures.forEach(t=>t.dispose())}};
 }

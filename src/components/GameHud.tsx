@@ -103,13 +103,13 @@ export function GameHud({
           <div className="sector-objective-stats font-mono-num">
             <span title={objective}>{objective}</span><span className="sector-dot">·</span>
             <span title={hud.kills+' eliminasi'}><Skull size={10}/>{hud.kills}</span>
-            <span className="sector-objective-time">{formatTime(hud.elapsedTime)}</span>
+            <span className="sector-objective-time">{formatTime(hud.elapsedTime)}{hud.weatherLabel?' · '+hud.weatherLabel:''}</span>
           </div>
           {hud.activeWaypointName && <div className="sector-waypoint font-mono-num" title={hud.activeWaypointName}>
             <MapPin size={11}/><span>{hud.activeWaypointName}</span><b>{hud.activeWaypointDist}m</b>
           </div>}
           {hud.boostTimer>0.1 && <div className="sector-bonus font-mono-num"><Zap size={11}/> {hud.boostTimer.toFixed(1)}d</div>}
-          {hud.bunkerStatus&&<div className="sector-event" style={{color:hud.bunkerStatus.inside&&!hud.bunkerStatus.power?'#fbbf24':'#7dd3fc'}}><Zap size={11}/><span>{hud.bunkerStatus.inside?(hud.bunkerStatus.power?(hud.bunkerStatus.done?'DAYA PULIH':'BUNKER B1'):'BLACKOUT · Gen '+hud.bunkerStatus.distance+'m'):'Tangga B1 · '+hud.bunkerStatus.distance+'m'}</span></div>}
+          {hud.bunkerStatus&&<div className="sector-event" style={{color:hud.bunkerStatus.inside&&!hud.bunkerStatus.power?'#fbbf24':'#7dd3fc'}}><Zap size={11}/><span>{hud.bunkerStatus.inside?(hud.bunkerStatus.power?(hud.bunkerStatus.level===2?'LAB B2':hud.bunkerStatus.done?'DAYA PULIH · LAB B2 TERBUKA':'BUNKER B1'):'BLACKOUT · Gen '+hud.bunkerStatus.distance+'m'):'Tangga B1 · '+hud.bunkerStatus.distance+'m'}</span></div>}
           {hud.ruinStatus&&<div className="sector-event" style={{color:'#34d399'}}><MapPin size={11}/><span>{hud.ruinStatus.inside?'KELUAR · panah hijau':'⌂ '+hud.ruinStatus.distance+'m · Gedung '+hud.ruinStatus.entryDistance+'m'}</span></div>}
           {hud.worldEvent && <div className="sector-event" style={{color:hud.worldEvent.color}}><MapPin size={11}/><span>{hud.worldEvent.label} · {hud.worldEvent.distance}m · {hud.worldEvent.seconds}d{hud.worldEvent.remaining>0?' · '+hud.worldEvent.remaining+' alien':''}</span></div>}
           {(hud.relicTimer??0)>0.1 && <div className="sector-bonus" style={{color:'#e879f9'}}>◆ Relik {Math.ceil(hud.relicTimer??0)}d</div>}
@@ -210,6 +210,12 @@ export function GameHud({
                 />
               ))}
 
+              {hud.bunkerStatus?.inside&&hud.bunkerStatus.visited?.map(room=>{
+                const zones=[[16,26],[6,16],[-4,6],[-14,-4],[-26,-14]],z=zones[room];
+                if(!z)return null;
+                return <rect key={'rm'+room} x={radarHalf-20*radarScale} y={radarHalf+z[0]*radarScale} width={40*radarScale} height={(z[1]-z[0])*radarScale} fill={hud.bunkerStatus?.safe?.includes(room)?'#34d399':'#38bdf8'} opacity=".14" stroke="#64748b" strokeWidth=".6"/>;
+              })}
+              {hud.bunkerStatus?.labEntry&&<rect x={radarHalf+hud.bunkerStatus.labEntry.x*radarScale-3.5} y={radarHalf+hud.bunkerStatus.labEntry.z*radarScale-3.5} width="7" height="7" rx="1" fill="none" stroke="#c4b5fd" strokeWidth="1.8"/>}
               {hud.bunkerStatus&&<><rect x={radarHalf+hud.bunkerStatus.exit.x*radarScale-4} y={radarHalf+hud.bunkerStatus.exit.z*radarScale-4} width="8" height="8" rx="2" fill="none" stroke="#7dd3fc" strokeWidth="2"/>{hud.bunkerStatus.generator&&<circle cx={radarHalf+hud.bunkerStatus.generator.x*radarScale} cy={radarHalf+hud.bunkerStatus.generator.z*radarScale} r="4" fill="none" stroke="#fbbf24" strokeWidth="1.8"/>}</>}
               {hud.ruinStatus && !hud.bunkerStatus?.inside && <><circle cx={radarHalf} cy={radarHalf} r="3" fill="#34d399"/><rect x={radarHalf+hud.ruinStatus.entry.x*radarScale-3} y={radarHalf+hud.ruinStatus.entry.z*radarScale-3} width="6" height="6" rx="1" fill="none" stroke="#34d399" strokeWidth="1.7"/></>}
               {hud.worldEvent && <circle cx={radarHalf+hud.worldEvent.x*radarScale} cy={radarHalf+hud.worldEvent.z*radarScale} r="4.5" fill="none" stroke={hud.worldEvent.color} strokeWidth="1.8"/>}

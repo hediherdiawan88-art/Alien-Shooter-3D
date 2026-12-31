@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { eventPosition, nextEventKind, eventStatus, EVENT_LABELS, EVENT_COLORS, bossPhaseColor, type EventKind } from './worldEvents';
 import { SurfaceImpact, type SurfaceKind } from './surfaceImpact';
-import { buildRuin, chooseRuin, containsRuin, toWorld, toLocal, resolveRuinMove, wallNear, wallNormal, wallSurface, wallCircles, RUIN_ENEMIES, RUIN_CRATES, RUIN_STAIRS, BUNKER_ENEMIES, BUNKER_CRATES, BUNKER_ENTRANCE, BUNKER_EXIT, BUNKER_GENERATOR, BUNKER_Y, bunkerWaypoint, clearRuinLane, ruinWalkNext, ruinRoomCenters, type RuinPlan, type RuinVisual } from './ruin';
+import { buildRuin, chooseRuin, containsRuin, toWorld, toLocal, resolveRuinMove, wallNear, wallNormal, wallSurface, wallCircles, RUIN_ENEMIES, RUIN_CRATES, RUIN_STAIRS, BUNKER_ENEMIES, BUNKER_CRATES, BUNKER_ENTRANCE, BUNKER_EXIT, BUNKER_GENERATOR, BUNKER_Y, LAB_Y, LAB_STAIRS, LAB_RETURN, LAB_ROOM_NAMES, bunkerRoom, bunkerWaypoint, clearRuinLane, ruinWalkNext, ruinRoomCenters, type RuinPlan, type RuinVisual } from './ruin';
 import { CinematicScatter } from './cinematicScatter';
+import {addDeepProp} from './deepProps';
+import {DeepRain,sectorWeather} from './deepWeather';
+import {loadDeepActor,preloadDeepActors,type DeepActorKind} from './deepActors';
 import { decideCompanion, nextRoam, type CompanionDecision, type Point } from './survivorAi';
 import { preloadAlienAssets, makeArtistAlien, attachArtistAlien, alienAssetReady, type ArtistAlien } from './alienAssets';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -264,6 +267,13 @@ export class SectorZeroEngine {
   private homeArrows:THREE.Group[]=[];
   private indoors=false;
   private bunkerActive=false;
+  private labActive=false;
+  private weatherClock=0;
+  private weatherLabel='SIANG';
+  private rainVisual:DeepRain|null=null;
+  private labArea:ReturnType<SectorZeroEngine['takeArea']>|null=null;
+  private labVisited=new Set<number>();
+  private bunkerVisited=new Set<number>();
   private bunkerClock=0;
   private bunkerPower=true;
   private bunkerBlackoutDone=false;
@@ -533,6 +543,7 @@ export class SectorZeroEngine {
     // Build initial hangar showcase scene & preload realistic GLB characters
     void preloadCharacterAssets();
     void preloadAlienAssets();
+    void preloadDeepActors(['infected-basic','infected-arm','infected-chubby','infected-ribcage']);
     this.buildShowcaseScene();
 
     if (!isSoftwareWebGL) {
@@ -854,7 +865,7 @@ export class SectorZeroEngine {
   }
 
   public groundHeightAt(x: number, z: number): number {
-    if(this.bunkerActive)return BUNKER_Y+.12;
+    if(this.bunkerActive)return (this.labActive?LAB_Y:BUNKER_Y)+.12;
     if(this.ruinPlan&&containsRuin(this.ruinPlan,{x,z},1))return .12;
     if (this.mode === 'showcase') return 0;
     const dist = Math.hypot(x, z);
@@ -874,6 +885,7 @@ export class SectorZeroEngine {
 
   private clearDynamicScene() {
     this.resetBunkerAreas();
+    this.rainVisual?.dispose();this.rainVisual=null;this.weatherClock=0;this.weatherLabel='SIANG';
     this.clearEncounter();this.clearBossEffects();
     this.ruinVisual?.dispose();this.ruinVisual=null;this.ruinPlan=null;this.ruinAvoid=[];this.ruinEntered=false;this.ruinRewarded=false;this.ruinActors=[];this.indoors=false;
     for(const arrow of this.homeArrows)this.releaseEventArt(arrow);this.homeArrows=[];
@@ -1182,7 +1194,7 @@ export class SectorZeroEngine {
         const dist = 12 + (i % 2) * 7;
         const bx = Math.cos(a) * dist;
         const bz = Math.sin(a) * dist;
-        const barrelMesh = buildFuelBarrelProp();
+        const barrelMesh = new THREE.Group();addDeepProp(barrelMesh,'barrel_03',{x:0,y:0,z:0,width:.95,height:1.35,depth:.95});
         barrelMesh.position.set(bx, this.groundHeightAt(bx, bz), bz);
         this.entityGroup.add(barrelMesh);
         this.barrels.push({
@@ -1293,13 +1305,15 @@ export class SectorZeroEngine {
       } else if (p.kind === 'warehouse') {
         mesh = buildWarehouseProp(metalTex);
       } else if (p.kind === 'car_sedan' || p.kind === 'car_truck' || p.kind === 'car_bus') {
-        mesh = buildWreckedVehicleProp(p.kind, p.variant);
+        if(p.kind==='car_sedan'&&p.variant%2===0){
+          mesh=new THREE.Group();addDeepProp(mesh,'covered_car',{x:0,y:0,z:0,width:2.7,height:1.7,depth:5.1});
+        }else mesh = buildWreckedVehicleProp(p.kind, p.variant);
       } else if (p.kind === 'streetlamp') {
         mesh = buildStreetLampProp();
       } else if (p.kind === 'crate') {
-        mesh = buildCrateProp(metalTex);
+        mesh = new THREE.Group();addDeepProp(mesh,'plastic_crate_02',{x:0,y:0,z:0,width:1.8,height:1.1,depth:1.8});
       } else if (p.kind === 'barricade') {
-        mesh = buildBarricadeProp(metalTex);
+        mesh=new THREE.Group();addDeepProp(mesh,'concrete_road_barrier_02',{x:0,y:0,z:0,width:3.1,height:1.0,depth:.9});
       } else {
         mesh = buildRockOutcrop(mission.palette.rockColor, p.scale);
       }
@@ -1318,7 +1332,7 @@ export class SectorZeroEngine {
     // Place all breakable props & explosive fuel barrels across every zone!
     layout.breakables.forEach((b, idx) => {
       if (b.kind === 'fuel_barrel') {
-        const barrelMesh = buildFuelBarrelProp();
+        const barrelMesh = new THREE.Group();addDeepProp(barrelMesh,'barrel_03',{x:0,y:0,z:0,width:.95,height:1.35,depth:.95});
         barrelMesh.position.set(b.x, this.groundHeightAt(b.x, b.z), b.z);
         this.entityGroup.add(barrelMesh);
         this.barrels.push({
@@ -1390,7 +1404,7 @@ export class SectorZeroEngine {
       prevZ = wp.z;
     });
     if(this.ruinPlan){
-      this.ruinVisual=buildRuin(this.ruinPlan);this.worldGroup.add(this.ruinVisual.group);
+      this.ruinVisual=buildRuin(this.ruinPlan,isSoftwareWebGL);this.worldGroup.add(this.ruinVisual.group);
       for(const c of RUIN_CRATES){
         const p=toWorld(this.ruinPlan,c),mesh=buildBreakableProp('supply_crate');
         mesh.position.set(p.x,this.groundHeightAt(p.x,p.z),p.z);
@@ -2357,6 +2371,24 @@ export class SectorZeroEngine {
     }
   }
 
+  private updateDeepWeather(dt:number){
+    if(this.mission.type!=='freeroam'||this.bunkerActive){if(this.rainVisual)this.rainVisual.mesh.visible=false;return;}
+    this.weatherClock+=dt;
+    const w=sectorWeather(this.weatherClock),p=this.mission.palette;
+    this.weatherLabel=w.label;
+    this.sunLight.intensity=p.sunIntensity*(1-.69*w.night-.23*w.rain);
+    this.hemiLight.intensity=p.hemiIntensity*(1-.48*w.night-.12*w.rain);
+    this.sunLight.color.set(p.sunColor).lerp(new THREE.Color('#ffad63'),w.dusk*.7).lerp(new THREE.Color('#7ea8ee'),w.night*.72);
+    this.hemiLight.color.set(p.hemiSky).lerp(new THREE.Color('#7799df'),w.night*.53);
+    if(this.scene.fog instanceof THREE.FogExp2){
+      this.scene.fog.color.set(p.fogColor).lerp(new THREE.Color('#243354'),w.night*.75).lerp(new THREE.Color('#a6b8bc'),w.mist*.45);
+      this.scene.fog.density=p.fogDensity+.013*w.rain+.035*w.mist;
+    }
+    this.renderer.toneMappingExposure=p.exposure*(1-.14*w.night);
+    if(!this.rainVisual){this.rainVisual=new DeepRain(isSoftwareWebGL);this.scene.add(this.rainVisual.mesh);}
+    this.rainVisual.update(dt,this.indoors?0:w.rain,this.playerX,this.groundHeightAt(this.playerX,this.playerZ),this.playerZ);
+  }
+
   private stepSimulation(dt: number, elapsedSec: number) {
     // Animate beacon towers in all modes
     for (const tb of this.towerBeacons) {
@@ -2567,6 +2599,7 @@ export class SectorZeroEngine {
     if(this.bunkerActive){this.playerX=THREE.MathUtils.clamp(this.playerX,-19.2,19.2);this.playerZ=THREE.MathUtils.clamp(this.playerZ,-25.2,28);}
     this.updateRuin(elapsedSec);
     this.updateBunker(dt);
+    this.ruinVisual?.update?.(dt,[{x:this.playerX,z:this.playerZ},...this.enemies.filter(e=>e.hp>0)]);
     const py = this.groundHeightAt(this.playerX, this.playerZ);
 
     // Update aim point & smooth player facing
@@ -2652,6 +2685,7 @@ export class SectorZeroEngine {
     );
     this.sunLight.target.position.set(this.playerX, py, this.playerZ);
 
+    this.updateDeepWeather(dt);
     this.updateWorldEvents(dt);
     this.spawnRandomElite(dt);
     // Wave / Free Roam spawner logic
@@ -2784,7 +2818,7 @@ export class SectorZeroEngine {
       this.towerBeacons=[];this.dustPoints=null;this.worldLayout=null;this.waypointBeacons=[];this.pathChevrons=[];this.homeArrows=[];this.encounter=null;
       this.arenaRadius=45;this.ruinPlan={x:0,z:0,yaw:0,bunker:true};this.ruinAvoid=wallCircles(this.ruinPlan);
       this.ruinEntered=true;this.ruinRewarded=false;this.ruinActors=[];this.indoors=true;
-      this.ruinVisual=buildRuin(this.ruinPlan);this.worldGroup.add(this.ruinVisual.group);
+      this.ruinVisual=buildRuin(this.ruinPlan,isSoftwareWebGL);this.worldGroup.add(this.ruinVisual.group);
       for(let i=0;i<BUNKER_ENEMIES.length;i++){const q=BUNKER_ENEMIES[i];this.ruinActors.push(this.spawnEnemy(i%5===3?'spitter':i%3===1?'stalker':i%7===6?'brute':'crawler',q.x,q.z));}
       for(const q of BUNKER_CRATES){
         const mesh=buildBreakableProp('supply_crate');mesh.position.set(q.x,this.groundHeightAt(q.x,q.z),q.z);this.entityGroup.add(mesh);
@@ -2797,8 +2831,55 @@ export class SectorZeroEngine {
     this.currentZoneName='Bunker · B1';this.showBanner('BUNKER B1 · PANAH HIJAU MENUJU TANGGA',3.2);
   }
 
+  private enterLab(){
+    if(!this.bunkerActive||this.labActive||!this.bunkerPower||!this.bunkerBlackoutDone)return;
+    this.bunkerArea=this.takeArea();this.labActive=true;
+    if(this.labArea){this.restoreArea(this.labArea);this.labArea=null;}
+    else{
+      this.obstacles=[];this.barrels=[];this.breakables=[];this.nests=[];this.enemies=[];this.pickups=[];this.decals=[];
+      this.towerBeacons=[];this.dustPoints=null;this.worldLayout=null;this.waypointBeacons=[];this.pathChevrons=[];this.homeArrows=[];this.encounter=null;
+      this.arenaRadius=45;this.ruinPlan={x:0,z:0,yaw:0,bunker:true,lab:true};this.ruinAvoid=wallCircles(this.ruinPlan);
+      this.ruinEntered=true;this.ruinRewarded=false;this.ruinActors=[];this.indoors=true;
+      this.ruinVisual=buildRuin(this.ruinPlan,isSoftwareWebGL);this.worldGroup.add(this.ruinVisual.group);
+      // A separate fictional research level; preserve player/area state and use existing game characters.
+      for(let i=0;i<BUNKER_ENEMIES.length;i++){
+        const q=BUNKER_ENEMIES[i];const kind=i===13?'brute':i%5===0?'brute':i%3===0?'spitter':'stalker';
+        const e=this.spawnEnemy(kind,-q.x,q.z,i===13?'Raja Reaktor':undefined);this.ruinActors.push(e);
+        if(i>=2&&i<12&&i%2===0){
+          const art:DeepActorKind[]=['infected-basic','infected-arm','infected-chubby','infected-ribcage'];
+          void loadDeepActor(art[(i/2-1)%4]).then(actor=>{
+            if(!actor)return;
+            if(this.disposed||(!this.enemies.includes(e)&&!this.labArea?.enemies.includes(e))||e.hp<=0){actor.dispose();return;}
+            const prior=e.artist;if(prior){prior.group.removeFromParent();prior.dispose();}
+            const adapter:ArtistAlien={group:actor.group,update(dt,pace,_attack,hit){actor.update(dt,pace,hit?'hit':'auto')},dispose(){actor.dispose()}};
+            attachArtistAlien(e.rig,adapter);e.artist=adapter;
+          });
+        }
+      }
+      for(const q of BUNKER_CRATES){
+        const mesh=buildBreakableProp('supply_crate');mesh.position.set(-q.x,this.groundHeightAt(-q.x,q.z),q.z);this.entityGroup.add(mesh);
+        this.breakables.push({kind:'supply_crate',x:-q.x,z:q.z,radius:.85,hp:48,alive:true,mesh});
+      }
+      this.labVisited.clear();
+    }
+    this.scene.background=new THREE.Color('#030d19');this.scene.fog=new THREE.FogExp2('#07111e',.022);
+    this.setBunkerLighting(true);this.sunLight.intensity=.84;this.hemiLight.intensity=1.05;this.scene.environmentIntensity=.68;
+    this.warpPlayer(BUNKER_ENTRANCE.x,BUNKER_ENTRANCE.z);
+    this.currentZoneName='Deep Sector · B2';this.showBanner('DEEP SECTOR B2 · LABORATORIUM',3.5);
+  }
+
+  private exitLab(){
+    if(!this.labActive||!this.bunkerArea)return;
+    this.labArea=this.takeArea();this.labActive=false;
+    const upper=this.bunkerArea;this.bunkerArea=null;this.restoreArea(upper);
+    this.scene.background=new THREE.Color('#080d16');this.scene.fog=new THREE.FogExp2('#090f18',.017);
+    this.setBunkerLighting(true);this.warpPlayer(LAB_RETURN.x,LAB_RETURN.z);
+    this.showBanner('KEMBALI KE BUNKER B1 · IKUTI PANAH HIJAU',3);
+  }
+
   private exitBunker(){
     if(!this.bunkerActive||!this.outdoorArea)return;
+    if(this.labActive)this.exitLab();
     this.bunkerArea=this.takeArea();this.bunkerActive=false;
     const outside=this.outdoorArea;this.outdoorArea=null;this.restoreArea(outside);
     const light=this.outdoorLight;if(light){this.sunLight.intensity=light.sun;this.hemiLight.intensity=light.hemi;this.rimLight.intensity=light.rim;this.renderer.toneMappingExposure=light.exposure;this.scene.environmentIntensity=light.environmentIntensity;this.scene.background=light.background;this.scene.fog=light.fog;this.flashlightOn=light.flashlight;}this.outdoorLight=null;
@@ -2807,8 +2888,11 @@ export class SectorZeroEngine {
   }
 
   private resetBunkerAreas(){
+    if(this.labActive)this.exitLab();
     if(this.bunkerActive)this.exitBunker();
     if(this.bunkerArea){this.bunkerArea.ruinVisual?.dispose();for(const e of this.bunkerArea.enemies)e.artist?.dispose();this.bunkerArea=null;}
+    if(this.labArea){this.labArea.ruinVisual?.dispose();for(const e of this.labArea.enemies)e.artist?.dispose();this.labArea=null;}
+    this.labActive=false;this.labVisited?.clear();this.bunkerVisited?.clear();
     this.outdoorArea=null;this.outdoorLight=null;this.bunkerActive=false;this.bunkerClock=0;this.bunkerPower=true;this.bunkerBlackoutDone=false;this.transitionCooldown=0;
   }
 
@@ -2816,6 +2900,14 @@ export class SectorZeroEngine {
     this.transitionCooldown=Math.max(0,this.transitionCooldown-dt);
     if(!this.ruinPlan)return;
     if(this.bunkerActive){
+      const manual=this.moveTouch.held||['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].some(k=>this.keys.has(k));
+      const onExit=this.transitionCooldown<=0&&Math.hypot(this.playerX-BUNKER_EXIT.x,this.playerZ-BUNKER_EXIT.z)<1.8&&manual;
+      if(this.labActive){
+        this.labVisited.add(bunkerRoom(this.playerZ));
+        if(onExit)this.exitLab();
+        return;
+      }
+      this.bunkerVisited?.add(bunkerRoom(this.playerZ));
       this.bunkerClock+=dt;
       if(!this.bunkerBlackoutDone&&this.bunkerClock>=this.bunkerBlackoutAt&&this.bunkerPower){
         this.setBunkerLighting(false);this.showBanner('BLACKOUT · IKUTI PANAH KUNING KE GENERATOR',4);
@@ -2825,7 +2917,11 @@ export class SectorZeroEngine {
         this.spawnShockwave(BUNKER_GENERATOR.x,this.groundHeightAt(0,0),BUNKER_GENERATOR.z,5,'#38bdf8',.7);
         this.showBanner('DAYA PULIH · BUNKER MENYALA KEMBALI',4);
       }
-      if(this.transitionCooldown<=0&&Math.hypot(this.playerX-BUNKER_EXIT.x,this.playerZ-BUNKER_EXIT.z)<1.8&&(this.moveTouch.held||['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].some(k=>this.keys.has(k))))this.exitBunker();
+      if(onExit){this.exitBunker();return;}
+      if(this.transitionCooldown<=0&&manual&&Math.hypot(this.playerX-LAB_STAIRS.x,this.playerZ-LAB_STAIRS.z)<2.0){
+        if(this.bunkerPower&&this.bunkerBlackoutDone)this.enterLab();
+        else if(this.missionBannerTimer<=0)this.showBanner('LAB B2 TERKUNCI · PULIHKAN GENERATOR B1',2.2);
+      }
     }else if(this.transitionCooldown<=0&&this.indoors){
       const p=toWorld(this.ruinPlan,RUIN_STAIRS);
       // Manual entry: AI cannot unexpectedly take the stairs.
@@ -2848,7 +2944,7 @@ export class SectorZeroEngine {
       }
     }else if(!inside&&this.indoors){this.showBanner('KEMBALI KE ZONA TERBUKA',2);}
     this.indoors=inside;
-    if(inside||this.bunkerActive)this.currentZoneName=this.bunkerActive?'Bunker · B1':'Reruntuhan Stasiun';
+    if(inside||this.bunkerActive)this.currentZoneName=this.labActive?'Lab B2 · '+LAB_ROOM_NAMES[bunkerRoom(this.playerZ)]:this.bunkerActive?'Bunker · B1':'Reruntuhan Stasiun';
     if(this.ruinEntered&&!this.ruinRewarded&&this.ruinActors.every(a=>!this.enemies.includes(a))){
       this.ruinRewarded=true;const p=toWorld(plan,plan.bunker?{x:4,z:-22}:{x:0,z:-10});
       this.spawnPickup(p.x,p.z,'relic',180);this.spawnPickup(p.x+1,p.z,'shield',55);
@@ -2879,7 +2975,8 @@ export class SectorZeroEngine {
         const p=this.ruinPlan,eLocal=toLocal(p,e),target=toLocal(p,{x:this.playerX,z:this.playerZ});
         const eInside=containsRuin(p,e),pInside=containsRuin(p,{x:this.playerX,z:this.playerZ});
         let node:{x:number;z:number}|null=null;
-        if(p.bunker){node=bunkerWaypoint(eLocal,target);}
+        if(p.lab){const route=ruinWalkNext(p,e,{x:this.playerX,z:this.playerZ});if(route)node=toLocal(p,route);}
+        else if(p.bunker){node=bunkerWaypoint(eLocal,target);}
         else if(eInside&&pInside){
           if(eLocal.z<-5.6&&target.z>-5.0)node={x:-8,z:-3};
           else if(eLocal.z>-4.4&&target.z<-5.0)node={x:-8,z:-7};
@@ -3369,6 +3466,7 @@ export class SectorZeroEngine {
       isFreeRoam: this.mission.type === 'freeroam',
       comboCount: this.comboCount,
       currentZoneName: this.currentZoneName,
+      weatherLabel:this.mission.type==='freeroam'&&!this.bunkerActive?this.weatherLabel:undefined,
       activeWaypointName: activeWp ? activeWp.name : null,
       activeWaypointDist: wpDist,
       routeProgress: this.waypointBeacons.filter((w) => w.completed).length,
@@ -3376,7 +3474,7 @@ export class SectorZeroEngine {
       breakablesBroken: this.breakablesBroken,
       boostTimer: this.boostTimer,
       relicTimer:this.relicTimer,
-      bunkerStatus:this.bunkerActive?{inside:true,power:this.bunkerPower,done:this.bunkerBlackoutDone,exit:BUNKER_EXIT,generator:BUNKER_GENERATOR,distance:Math.round(Math.hypot(this.playerX-BUNKER_GENERATOR.x,this.playerZ-BUNKER_GENERATOR.z))}:this.ruinPlan&&this.indoors?{inside:false,power:true,done:false,exit:toWorld(this.ruinPlan,RUIN_STAIRS),generator:null,distance:Math.round(Math.hypot(this.playerX-toWorld(this.ruinPlan,RUIN_STAIRS).x,this.playerZ-toWorld(this.ruinPlan,RUIN_STAIRS).z))}:null,
+      bunkerStatus:this.bunkerActive?{inside:true,power:this.bunkerPower,done:this.bunkerBlackoutDone,exit:BUNKER_EXIT,generator:this.labActive?null:BUNKER_GENERATOR,level:this.labActive?2:1,labEntry:this.labActive?null:LAB_STAIRS,visited:[...(this.labActive?this.labVisited:this.bunkerVisited)],safe:[0,1,2,3,4].filter(room=>!(this.enemies??[]).some(e=>e.hp>0&&bunkerRoom(e.z)===room)),distance:Math.round(Math.hypot(this.playerX-BUNKER_GENERATOR.x,this.playerZ-BUNKER_GENERATOR.z))}:this.ruinPlan&&this.indoors?{inside:false,power:true,done:false,exit:toWorld(this.ruinPlan,RUIN_STAIRS),generator:null,distance:Math.round(Math.hypot(this.playerX-toWorld(this.ruinPlan,RUIN_STAIRS).x,this.playerZ-toWorld(this.ruinPlan,RUIN_STAIRS).z))}:null,
       ruinStatus:this.ruinPlan?{inside:this.indoors,remaining:this.ruinActors.filter(a=>this.enemies.includes(a)).length,cleared:this.ruinRewarded,entry:toWorld(this.ruinPlan,{x:0,z:17}),distance:Math.round(Math.hypot(this.playerX,this.playerZ)),entryDistance:Math.round(Math.hypot(this.playerX-toWorld(this.ruinPlan,{x:0,z:17}).x,this.playerZ-toWorld(this.ruinPlan,{x:0,z:17}).z))}:null,
       worldEvent:this.encounter?{label:EVENT_LABELS[this.encounter.kind],color:EVENT_COLORS[this.encounter.kind],x:this.encounter.x,z:this.encounter.z,distance:Math.round(Math.hypot(this.encounter.x-this.playerX,this.encounter.z-this.playerZ)),seconds:Math.max(0,Math.ceil(65-this.encounter.age)),remaining:this.encounter.actors.filter(a=>this.enemies.includes(a)).length}:null,
       minimapPlayer: { x: this.playerX, z: this.playerZ, yaw: this.playerYaw },
@@ -3564,6 +3662,7 @@ export class SectorZeroEngine {
     }
 
     this.clearEncounter();this.clearBossEffects();this.ruinVisual?.dispose();
+    this.rainVisual?.dispose();this.rainVisual=null;
     this.surfaceImpact.dispose();
     this.cinematicScatter.dispose();
     this.audio.dispose();

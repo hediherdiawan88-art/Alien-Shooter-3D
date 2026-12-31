@@ -1,0 +1,18 @@
+# Deep Sector third-party visual assets
+All models below are original Poly Haven artist assets, provided under CC0 (https://polyhaven.com/license).
+Geometry preserved; 1K texture maps downscaled to 512px and embedded in glTF 2.0 binary files. No external resources or runtime network needed.
+
+- covered_car.glb — https://polyhaven.com/a/covered_car — MP — CC0
+  606112 bytes, SHA256 0ca1ebbb8e26a9a2b68097e85107ca83cc6960104f51b8b9ea3199f8b23cea02, 5 artist meshes
+- plastic_crate_02.glb — https://polyhaven.com/a/plastic_crate_02 — Fabi_G — CC0
+  431584 bytes, SHA256 8f979e0cb112b98fa7b01fd11586753053cce919d3bedc724932e10db59d2310, 1 artist meshes
+- utility_box_01.glb — https://polyhaven.com/a/utility_box_01 — James Ray Cock — CC0
+  346288 bytes, SHA256 1b1a398c5fbb9b012f5335108810caea6e87b069f52a9457f9ddaf16687b7218, 1 artist meshes
+- barrel_03.glb — https://polyhaven.com/a/barrel_03 — Serhii Khromov — CC0
+  264504 bytes, SHA256 f60cc6410e0bffdd073e2d6033abf0b6292d2a355d941a8aa8df46d6dc1a50ff, 1 artist meshes
+- hand_truck.glb — https://polyhaven.com/a/hand_truck — Mutanzom3D — CC0
+  825416 bytes, SHA256 9514ebf88d238470fcaf70278a99c29d0e1dfff9369f23f605bf1bcea2134ba3, 1 artist meshes
+- chemistry_set.glb — https://polyhaven.com/a/chemistry_set — Jiří Ptáček — CC0
+  1545776 bytes, SHA256 3baa5143000e5eab7557456ad368786181a4e13958f1404fb12bd80c29da6349, 50 artist meshes
+- concrete_road_barrier_02.glb — https://polyhaven.com/a/concrete_road_barrier_02 — Amal Kumar — CC0
+  788248 bytes, SHA256 0500daa77e255fde6d6fef0526e640ccac8f6bff5eeac696172d14e91217e81f, 1 artist meshes
