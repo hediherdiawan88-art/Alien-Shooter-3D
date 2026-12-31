@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getWeapon } from './data';
 import { readyVehicle, upgradeVehicleWhenReady } from './vehicleAssets';
 import { readyEnvironment, upgradeEnvironmentWhenReady, upgradeWarehouseWalls } from './environmentAssets';
+import { upgradeWeaponVisual, disposeWeaponVisual } from './weaponAssets';
 import type { BreakableKind, EnemyKind, OperativeDef, WeaponId } from './types';
 
 export interface OperativeRig {
@@ -35,6 +36,10 @@ export function buildWeaponMesh(weaponId: WeaponId): {
 } {
   const group = new THREE.Group();
   const def = getWeapon(weaponId);
+  const finish = (muzzleOffset: THREE.Vector3) => {
+    upgradeWeaponVisual(group, weaponId, muzzleOffset);
+    return { group, muzzleOffset };
+  };
 
   const gunMetal = new THREE.MeshStandardMaterial({
     color: '#2c3138',
@@ -70,7 +75,7 @@ export function buildWeaponMesh(weaponId: WeaponId): {
     const stock = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.28), darkPolymer);
     stock.position.set(0, -0.02, -0.26);
     group.add(body, upper, barrel, mag, scope, stock);
-    return { group, muzzleOffset: new THREE.Vector3(0, 0.05, 1.12) };
+    return finish(new THREE.Vector3(0, 0.05, 1.12));
   }
 
   if (weaponId === 'shotgun') {
@@ -87,7 +92,7 @@ export function buildWeaponMesh(weaponId: WeaponId): {
     const shield = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.5), gunMetal);
     shield.position.set(0, 0.12, 0.62);
     group.add(body, barrel, tube, pump, shield);
-    return { group, muzzleOffset: new THREE.Vector3(0, 0.06, 1.06) };
+    return finish(new THREE.Vector3(0, 0.06, 1.06));
   }
 
   if (weaponId === 'smg') {
@@ -107,7 +112,7 @@ export function buildWeaponMesh(weaponId: WeaponId): {
     offBarrel.rotation.x = Math.PI / 2;
     offBarrel.position.set(-0.66, 0.0, 0.42);
     group.add(body, barrel, mag, rail, offBody, offBarrel);
-    return { group, muzzleOffset: new THREE.Vector3(0, 0.03, 0.68) };
+    return finish(new THREE.Vector3(0, 0.03, 0.68));
   }
 
   if (weaponId === 'plasma') {
@@ -135,7 +140,7 @@ export function buildWeaponMesh(weaponId: WeaponId): {
     nozzle.rotation.x = Math.PI / 2;
     nozzle.position.set(0, 0.04, 0.96);
     group.add(body, cowling, core, coil1, coil2, nozzle);
-    return { group, muzzleOffset: new THREE.Vector3(0, 0.04, 1.08) };
+    return finish(new THREE.Vector3(0, 0.04, 1.08));
   }
 
   // Minigun Vulcan
@@ -158,7 +163,7 @@ export function buildWeaponMesh(weaponId: WeaponId): {
   clamp.position.set(0, 0.02, 1.05);
   group.add(housing, drum, barrelGroup, clamp);
   group.userData.rotaryBarrels = barrelGroup;
-  return { group, muzzleOffset: new THREE.Vector3(0, 0.02, 1.25) };
+  return finish(new THREE.Vector3(0, 0.02, 1.25));
 }
 
 export function buildOperativeModel(op: OperativeDef, initialWeapon: WeaponId): OperativeRig {
@@ -345,11 +350,7 @@ export function buildOperativeModel(op: OperativeDef, initialWeapon: WeaponId): 
     setWeapon(weaponId: WeaponId) {
       if (rig.currentWeaponId === weaponId) return;
       weaponMount.remove(rig.gunMesh);
-      rig.gunMesh.traverse((child) => {
-        if ((child as THREE.Mesh).isMesh) {
-          (child as THREE.Mesh).geometry.dispose();
-        }
-      });
+      disposeWeaponVisual(rig.gunMesh);
       built = buildWeaponMesh(weaponId);
       rig.gunMesh = built.group;
       rig.currentWeaponId = weaponId;

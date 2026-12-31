@@ -9,6 +9,8 @@ export interface CompanionInput {
   obstacles: Circle[]; forbidden: Circle[]; roam: Point;
   manual: { held: boolean; x: number; z: number };
   enabled: boolean;
+  /** Only true after the player has explicitly entered the story boss arena. */
+  allowBoss?: boolean;
 }
 export interface CompanionDecision { x: number; z: number; aim: Point | null; fire: boolean; status: string }
 export const distance = (a: Point,b: Point) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -48,13 +50,20 @@ export function decideCompanion(i:CompanionInput): CompanionDecision {
  const direct=norm(i.manual.x,i.manual.z);
  const stopped={x:0,z:0,aim:null,fire:false,status:'AI OFF'};
  if(!i.enabled)return {...stopped,...direct,status:i.manual.held?'MANUAL':'AI OFF'};
- const target=closest(i.pos,i.threats,t=>t.hp>0&&t.kind!=='boss'&&distance(i.pos,t)<Math.min(i.range*.85,35)&&!blocked(i.pos,t,i.obstacles,.02));
+ const allowed=(t:Threat)=>t.hp>0&&(t.kind!=='boss'||i.allowBoss===true);
+ const inSight=(t:Threat)=>allowed(t)&&distance(i.pos,t)<Math.min(i.range*.85,35)&&!blocked(i.pos,t,i.obstacles,.02);
+ // Boss combat is scoped to the explicitly chosen boss mission. Prefer a
+ // nearby ordinary alien only when it threatens the hero's immediate space.
+ const nearby=closest(i.pos,i.threats,t=>inSight(t)&&t.kind!=='boss'&&distance(i.pos,t)<5);
+ const boss=i.allowBoss?closest(i.pos,i.threats,t=>inSight(t)&&t.kind==='boss'):undefined;
+ const target=nearby??boss??closest(i.pos,i.threats,inSight);
  let aim:Point|null=target??null;
  let fire=!!target;
  if(i.manual.held) return {...direct,aim,fire,status:'MANUAL · AI FIRE'};
  const nearest=closest(i.pos,i.threats,t=>t.hp>0);
+ const nearestAllowed=closest(i.pos,i.threats,allowed);
  const danger=closest(i.pos,i.danger,p=>distance(i.pos,p)<3.5);
- const retreat=nearest&&distance(i.pos,nearest)<(i.hp<.45?9:4.4);
+ const retreat=nearest&&distance(i.pos,nearest)<(nearest.kind==='boss'&&i.allowBoss ? Math.min(i.range*(i.hp<.45?.45:.28),i.hp<.45?9:6.8) : (i.hp<.45?9:4.4));
  let want:Point={x:0,z:0}; let status='EXPLORE';
  if(danger||retreat) {
    const threat=danger??nearest!; want=towards(threat,i.pos);
@@ -67,12 +76,20 @@ export function decideCompanion(i:CompanionInput): CompanionDecision {
    if(supply){want=towards(i.pos,supply);status=supply.type==='medkit'?'CARI MEDKIT':'CARI ARMOR';}
    else if(target) {
      const d=distance(i.pos,target);
-     if(d>Math.min(i.range*.46,16))want=towards(i.pos,target);
-     else if(d<7)want=towards(target,i.pos);
-     else want={x:0,z:0};
-     status='AUTO HUNT';
-   } else if(nearest&&nearest.kind!=='boss'&&distance(i.pos,nearest)<45) {
-     want=towards(i.pos,nearest);status='AUTO HUNT';
+     if(target.kind==='boss'){
+       const comfortable=Math.max(4,Math.min(i.range*.55,15));
+       if(d>comfortable)want=towards(i.pos,target);
+       else if(d<comfortable*.66)want=towards(target,i.pos);
+       else want={x:0,z:0};
+       status='AUTO BOSS';
+     }else{
+       if(d>Math.min(i.range*.46,16))want=towards(i.pos,target);
+       else if(d<7)want=towards(target,i.pos);
+       else want={x:0,z:0};
+       status='AUTO HUNT';
+     }
+   } else if(nearestAllowed&&(nearestAllowed.kind==='boss'||distance(i.pos,nearestAllowed)<45)) {
+     want=towards(i.pos,nearestAllowed);status=nearestAllowed.kind==='boss'?'AUTO BOSS':'AUTO HUNT';
    } else {
      const crate=closest(i.pos,i.crates,c=>distance(i.pos,c)<24&&(i.hp<.85||i.shield<.72));
      if(crate){

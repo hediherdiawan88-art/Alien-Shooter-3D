@@ -1,0 +1,127 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { getWeapon } from './data';
+import type { WeaponId } from './types';
+
+// Authored, purely visual sci-fi props. Keep the game's existing marker,
+// timing, collision, damage, ammunition and controls completely unchanged.
+export const WEAPON_ART = ['rifle','shotgun','smg','plasma','minigun'] as const;
+const layout: Record<WeaponId, {yaw:number; length:number; height:number}> = {
+  rifle: {yaw:-Math.PI/2,length:1.48,height:.58},
+  shotgun: {yaw:-Math.PI/2,length:1.25,height:.49},
+  smg: {yaw:-Math.PI/2,length:.96,height:.56},
+  plasma: {yaw:Math.PI,length:1.34,height:.76},
+  minigun: {yaw:Math.PI,length:1.45,height:.67},
+};
+const loader = new GLTFLoader();
+const loaded = new Map<WeaponId,THREE.Group>();
+const pending = new Map<WeaponId,Promise<THREE.Group>>();
+function load(key:WeaponId) {
+  let task=pending.get(key);
+  if (!task) {
+    task=loader.loadAsync('/models/weapons/'+key+'.glb').then(asset=>{
+      loaded.set(key,asset.scene);return asset.scene;
+    }).catch(e=>{pending.delete(key);throw e});
+    pending.set(key,task);
+  }
+  return task;
+}
+
+export function disposeWeaponVisual(root:THREE.Object3D) {
+  const geometries=new Set<THREE.BufferGeometry>(), materials=new Set<THREE.Material>();
+  root.traverse(o=>{
+    const mesh=o as THREE.Mesh;
+    if(!mesh.isMesh)return;
+    geometries.add(mesh.geometry);
+    (Array.isArray(mesh.material)?mesh.material:[mesh.material]).forEach(mat=>materials.add(mat));
+  });
+  geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());
+}
+
+// View-only fit to the old attachment in game units. A separate outer pivot
+// leaves the author's transforms untouched.
+export function fitWeaponArt(model:THREE.Object3D,key:WeaponId,marker:THREE.Vector3):THREE.Group|null {
+  const pivot=new THREE.Group();const oriented=new THREE.Group();pivot.add(oriented);oriented.add(model);
+  const profile=layout[key];oriented.rotation.y=profile.yaw;
+  pivot.updateMatrixWorld(true);
+  const box=new THREE.Box3().setFromObject(pivot,true),size=box.getSize(new THREE.Vector3());
+  if (![size.x,size.y,size.z].every(v=>Number.isFinite(v)&&v>1e-6)) return null;
+  const scale=Math.min(profile.length/size.z,profile.height/size.y);
+  oriented.scale.setScalar(scale);pivot.updateMatrixWorld(true);
+  const normalized=new THREE.Box3().setFromObject(pivot,true),center=normalized.getCenter(new THREE.Vector3());
+  // Match the existing, unchanged game VFX marker and keep art around the grip.
+  oriented.position.set(-center.x+marker.x,marker.y-.04-center.y,marker.z-.035-normalized.max.z);
+  pivot.updateMatrixWorld(true);
+  return pivot;
+}
+
+function artistCopy(source:THREE.Group,key:WeaponId,marker:THREE.Vector3) {
+  const model=source.clone(true);
+  const mapped=new Map<THREE.Material,THREE.Material>();
+  const geometries=new Map<THREE.BufferGeometry,THREE.BufferGeometry>();
+  const accent=new THREE.Color(getWeapon(key).accentColor);
+  const style=(original:THREE.Material)=>{
+    let mat=mapped.get(original);if(mat)return mat;
+    mat=original.clone();
+    if(mat instanceof THREE.MeshStandardMaterial){
+      const name=mat.name.toLowerCase();
+      const luminous=key==='plasma'?(name==='muzzle'||name==='detail'):key==='minigun'?(name==='detail'):name==='main';
+      if(luminous){
+        mat.color.copy(accent);mat.emissive.copy(accent);
+        mat.emissiveIntensity=key==='plasma'?.9:key==='minigun'?.42:.20;
+        mat.roughness=.42;mat.metalness=.28;
+      }else if(name==='black'||name==='trigger'){
+        mat.color.set('#27343e');mat.roughness=.78;mat.metalness=.13;
+      }else if(name==='white'||name==='main2'){
+        mat.color.set('#778a99');mat.roughness=.38;mat.metalness=.38;
+      }else{
+        mat.color.set(key==='plasma'?'#344956':'#3b4855');
+        mat.roughness=.50;mat.metalness=.30;
+      }
+    }
+    mapped.set(original,mat);return mat;
+  };
+  model.traverse(o=>{
+    const mesh=o as THREE.Mesh;if(!mesh.isMesh)return;
+    let geometry=geometries.get(mesh.geometry);if(!geometry){geometry=mesh.geometry.clone();geometries.set(mesh.geometry,geometry);}
+    mesh.geometry=geometry;
+    mesh.material=Array.isArray(mesh.material)?mesh.material.map(style):style(mesh.material);
+    mesh.castShadow=true;mesh.receiveShadow=true;
+  });
+  const fitted=fitWeaponArt(model,key,marker);
+  if(!fitted){disposeWeaponVisual(model);return null;}
+  return fitted;
+}
+
+function replace(group:THREE.Group,source:THREE.Group,key:WeaponId,marker:THREE.Vector3) {
+  const artist=artistCopy(source,key,marker);
+  if(!artist)return false;
+  const secondary=key==='smg'?artistCopy(source,key,marker):null;
+  disposeWeaponVisual(group);group.clear();delete group.userData.rotaryBarrels;
+  group.add(artist);
+  // Preserve the existing dual visual profile, not extra gameplay.
+  if(secondary){secondary.position.set(-.66,-.02,-.07);secondary.scale.setScalar(.92);group.add(secondary);}
+  if(key==='minigun'){
+    // Decorative sci-fi status lights orbit the art, driven by the existing
+    // presentation animation; they are not functional weapon components.
+    const glow=new THREE.Group();glow.position.copy(marker).z-=.09;
+    const mat=new THREE.MeshBasicMaterial({color:getWeapon(key).accentColor,toneMapped:false});
+    const geo=new THREE.SphereGeometry(.022,6,4);
+    for(let i=0;i<4;i++){
+      const a=i*Math.PI/2,light=new THREE.Mesh(geo,mat);
+      light.position.set(Math.cos(a)*.14,Math.sin(a)*.14,0);glow.add(light);
+    }
+    group.add(glow);group.userData.rotaryBarrels=glow;
+  }
+  group.userData.artistReady=true;group.userData.artistProfile=key;return true;
+}
+
+// Synchronous cache hit, async load on first equip. Never remove a visible
+// fallback until a valid non-empty artist mesh can be attached.
+export function upgradeWeaponVisual(group:THREE.Group,key:WeaponId,marker:THREE.Vector3) {
+  const source=loaded.get(key);
+  if(source){replace(group,source,key,marker);return;}
+  void load(key).then(asset=>{
+    if(group.parent)replace(group,asset,key,marker);
+  }).catch(()=>{/* old placeholder stays visible */});
+}

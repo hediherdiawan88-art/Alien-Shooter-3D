@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CinematicScatter } from './cinematicScatter';
 import { decideCompanion, nextRoam, type CompanionDecision, type Point } from './survivorAi';
 import { preloadAlienAssets, makeArtistAlien, attachArtistAlien, alienAssetReady, type ArtistAlien } from './alienAssets';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -248,6 +249,7 @@ export class SectorZeroEngine {
   private worldGroup = new THREE.Group();
   private entityGroup = new THREE.Group();
   private fxGroup = new THREE.Group();
+  private cinematicScatter = new CinematicScatter(isSoftwareWebGL ? 36 : 64);
 
   // Persistent lights
   private sunLight: THREE.DirectionalLight;
@@ -416,6 +418,7 @@ export class SectorZeroEngine {
 
     this.scene = new THREE.Scene();
     this.scene.add(this.worldGroup, this.entityGroup, this.fxGroup);
+    this.fxGroup.add(this.cinematicScatter.mesh);
 
     // Studio environment reflection (PMREM RoomEnvironment) on every device
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -619,7 +622,8 @@ export class SectorZeroEngine {
        range:computeWeaponStats(this.save,this.activeWeaponId).range,arenaRadius:this.arenaRadius,
        threats:this.enemies,danger:this.bullets.filter(b=>b.fromEnemy),
        supplies:this.pickups,crates:this.breakables.filter(b=>b.alive&&b.kind!=='bio_pod'),
-       obstacles:this.obstacles,forbidden,roam:this.roam,manual,enabled:true});
+       obstacles:this.obstacles,forbidden,roam:this.roam,manual,enabled:true,
+       allowBoss:this.mission.type==='boss'&&!this.missionFinishPending});
       this.aiTick=.10;
     }
     // Two finite field dressings per mission, only when it is safe to recover.
@@ -825,6 +829,8 @@ export class SectorZeroEngine {
     clearGroup(this.worldGroup);
     clearGroup(this.entityGroup);
     clearGroup(this.fxGroup);
+    this.cinematicScatter.clear();
+    this.fxGroup.add(this.cinematicScatter.mesh);
 
     this.obstacles = [];
     this.barrels = [];
@@ -1622,6 +1628,8 @@ export class SectorZeroEngine {
     this.muzzleLightTimer = 0.055;
     this.screenShake = Math.min(0.65, this.screenShake + (def.id === 'shotgun' ? 0.26 : def.id === 'minigun' ? 0.09 : 0.06));
     this.audio.playShot(def.id);
+    this.playerRig.gunMesh.getWorldPosition(_v2);
+    this.cinematicScatter.emit(_v2.x,_v2.y,_v2.z,def.id==='plasma');
 
     const pStats = computePlayerStats(this.save);
     const aimAngle = Math.atan2(this.aimWorldX - this.playerX, this.aimWorldZ - this.playerZ);
@@ -1917,8 +1925,12 @@ export class SectorZeroEngine {
     if (enemy.kind === 'boss') {
       this.bossEntity = null;
       this.triggerExplosion(enemy.x, enemy.z, 12, 0, '#ff1f5a');
-      this.audio.playMissionComplete();
-      this.finishMission(true);
+      if(this.aiEnabled||this.missionFinishPending){
+        this.waveSpawnQueue=[];
+        this.missionFinishPending=true;
+        this.showBanner('BOS DIKALAHKAN · SELESAIKAN MISI',4);
+        this.emitHud();
+      }else this.finishMission(true);
       return;
     }
 
@@ -2492,6 +2504,7 @@ export class SectorZeroEngine {
 
     // Update particles & shockwaves
     this.updateFx(dt);
+    this.cinematicScatter.update(dt, (x,z)=>this.groundHeightAt(x,z));
 
     // Emit HUD snapshot ~15x/sec (decoupled from React render)
     this.hudEmitTimer += dt;
@@ -3137,6 +3150,7 @@ export class SectorZeroEngine {
       this.realisticChar = null;
     }
 
+    this.cinematicScatter.dispose();
     this.audio.dispose();
     this.renderer.dispose();
   }

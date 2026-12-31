@@ -28,3 +28,26 @@ test('autonomous attack only on ordinary alien and open lane',()=>{
  const i=defaults();i.threats=[{x:14,z:0,radius:1,hp:100,kind:'spitter'}];
  assert.equal(decideCompanion(i).fire,true);i.obstacles=[{x:6,z:0,radius:2}];assert.equal(decideCompanion(i).fire,false);
 });
+
+test('only selected boss arena activates boss interaction and still honors manual controls',()=>{
+ const i=defaults();
+ i.threats=[{x:0,z:-18,radius:2.85,hp:3800,kind:'boss'}];
+ assert.equal(decideCompanion(i).fire,false);
+ i.allowBoss=true;
+ let d=decideCompanion(i);
+ assert.equal(d.fire,true);assert.equal(d.status,'AUTO BOSS');assert.ok(d.z<0);assert.deepEqual(d.aim,i.threats[0]);
+ i.manual={held:true,x:.7,z:0};d=decideCompanion(i);assert.equal(d.x,.7);assert.equal(d.z,0);assert.equal(d.fire,true);
+ i.manual={held:false,x:0,z:0};i.obstacles=[{x:0,z:-3,radius:1.1}];d=decideCompanion(i);
+ assert.equal(d.fire,false);assert.equal(d.status,'AUTO BOSS');assert.ok(Math.abs(d.x)>.1);
+ i.enabled=false;assert.equal(decideCompanion(i).fire,false);
+});
+test('boss arena prioritizes nearby alien and evades close boss while preserving aim',()=>{
+ const i=defaults();i.allowBoss=true;
+ const boss={x:0,z:15,kind:'boss',radius:2.85,hp:3800};
+ i.threats=[boss,{x:3,z:0,kind:'crawler',radius:1,hp:30}];
+ let d=decideCompanion(i);assert.equal(d.aim?.x,3);assert.equal(d.status,'EVADE');
+ i.threats=[{...boss,z:3}];d=decideCompanion(i);
+ assert.equal(d.status,'EVADE');assert.ok(d.z<0);assert.equal(d.fire,true);
+ i.pos={x:0,z:-20};i.threats=[boss];i.range=12;d=decideCompanion(i);
+ assert.equal(d.status,'AUTO BOSS');assert.equal(d.fire,false);
+});

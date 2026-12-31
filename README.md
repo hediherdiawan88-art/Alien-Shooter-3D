@@ -1,4 +1,4 @@
-# Sector Zero – Alien Shooter 3D: Survivor AI – Clear Vision (test 0.3.0)
+# Sector Zero – Alien Shooter 3D: Survivor AI – Boss Fury (test 0.4.0)
 Original user project: [Alien-Shooter-3D](https://github.com/hediherdiawan88-art/Alien-Shooter-3D). The Survivor AI branch preserves the existing campaign, boss, armory, Free Roam and local saves.
 
 - One **AI** toggle. Automatic game-only alien combat, exploration, evade, supply search, two finite emergency medkits per mission and ordinary shield recovery. Joystick movement (even when held at center) or keyboard overrides autonomous movement; manual aim overrides auto fire. No mission/final boss is selected as an AI destination. Campaign completion is explicitly confirmed if AI is active.
@@ -29,3 +29,9 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - Compact HUD, symbolic health/shield meters, one tap-to-cycle weapon card, visual magazine counter and plasma meter; pinch zoom without +/- buttons.
 - New authored tree and building models; existing lighting/mission layout preserved. See [environment asset credits](ENVIRONMENT-ASSETS.md).
 - Same offline APK application ID and test signing key, version code 3. Update in place.
+
+### Boss Fury update (0.4.0)
+- AI engages the Matriarch only after the player explicitly chooses the boss mission. Manual movement/aim remain priority; AI victory waits for player confirmation. No new autonomous mission routing.
+- Decorative amber glowing casings and cyan plasma motes use a bounded instanced-mesh pool and fade out naturally. They are cosmetic game VFX only; existing gameplay, sound and lighting preserved.
+- Authored fictional sci-fi equipment meshes with offline asset provenance in [equipment asset credits](WEAPON-ART-ASSETS.md).
+- Same offline package ID and test signing key, version code 4; update without uninstalling.
