@@ -109,3 +109,8 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - Game-only layered explosion VFX: glowing fire, drifting smoke, spreading ground dust and sparks, with the existing lighting and scorch decals. Four bounded instanced shader batches, lower counts on software WebGL. No change to damage or chain-reaction mechanics.
 - Effects disappear naturally over a few seconds and clear during scene changes. The day/night, rain and mist cycle is unchanged.
 - Offline explosion audio is enriched with a spatialized cinematic layer, respecting the existing sound setting.
+
+## 0.11.3 — Vista 3D
+- Default outdoor panoramic camera with a lower, slanted perspective, a wider field of view and a forward focus point to reveal distant buildings and terrain. The world-space sky gradient blends into existing fog rather than exposing a hard horizon. Select the cube icon next to the flashlight (or V on desktop) to restore the tactical overhead camera. Preference is stored locally.
+- Existing pinch zoom and movement/aim controls are unchanged. Camera transitions are blended and the view automatically lifts near a blocking building/tree or in interiors, then restores the outdoor preference. Showcase framing is unchanged.
+- All Cinematic Blast VFX/audio, Survivor City populations, progression and weather preserved.

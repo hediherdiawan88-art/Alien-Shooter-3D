@@ -9,6 +9,7 @@ import { SurfaceImpact, type SurfaceKind } from './surfaceImpact';
 import { buildRuin, chooseRuin, containsRuin, toWorld, toLocal, resolveRuinMove, wallNear, wallNormal, wallSurface, wallCircles, RUIN_ENEMIES, RUIN_CRATES, RUIN_STAIRS, BUNKER_ENEMIES, BUNKER_CRATES, BUNKER_ENTRANCE, BUNKER_EXIT, BUNKER_GENERATOR, BUNKER_Y, LAB_Y, LAB_STAIRS, LAB_RETURN, LAB_ROOM_NAMES, bunkerRoom, bunkerWaypoint, clearRuinLane, ruinWalkNext, ruinRoomCenters, type RuinPlan, type RuinVisual } from './ruin';
 import { CinematicScatter } from './cinematicScatter';
 import {BlastVfx} from './blastVfx';
+import {cameraProfile,readCameraView,storeCameraView,targetVistaBlend,vistaObstructed,VistaSky,type CameraView} from './cameraView';
 import {addDeepProp} from './deepProps';
 import {DeepRain,sectorWeather} from './deepWeather';
 import {createAftermathFence,createAftermathScreen,decorateAftermathVehicle,type AftermathArt} from './aftermathObjects';
@@ -450,6 +451,9 @@ export class SectorZeroEngine {
   private eliteTimer = 22;
   private missionFinishPending = false;
   private zoomFactor = 1;
+  private cameraView:CameraView=(()=>{try{return readCameraView(typeof window!=='undefined'?window.localStorage:undefined);}catch{return 'vista';}})();
+  private vistaBlend=0;
+  private vistaSky=new VistaSky();
   private pinchDistance = 0;
   private canvasTouches = new Map<number, {x:number,y:number}>();
   private mouseDown = false;
@@ -492,7 +496,7 @@ export class SectorZeroEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.add(this.worldGroup, this.entityGroup, this.fxGroup);
+    this.scene.add(this.worldGroup, this.entityGroup, this.fxGroup,this.vistaSky.mesh);
     this.fxGroup.add(this.cinematicScatter.mesh,this.blastVfx.group);
 
     // Studio environment reflection (PMREM RoomEnvironment) on every device
@@ -670,6 +674,12 @@ export class SectorZeroEngine {
     if(len>.1){x/=len;z/=len;}else{x=Math.sin(this.playerYaw);z=Math.cos(this.playerYaw);}
     this.dashDirX=x;this.dashDirZ=z;this.dashTimer=.18;this.dashCooldown=computePlayerStats(this.save).dashCooldown;
     this.audio.playDash();
+  }
+  public toggleCameraView(){
+    if(this.mode!=='playing')return;
+    this.cameraView=this.cameraView==='vista'?'tactical':'vista';
+    try{storeCameraView(this.cameraView,window.localStorage);}catch{}
+    this.audio.playUiClick();this.emitHud();
   }
   public adjustZoom(delta:number){
     this.zoomFactor=THREE.MathUtils.clamp(this.zoomFactor+delta,.68,1.45);
@@ -901,6 +911,7 @@ export class SectorZeroEngine {
 
     this.audio.setCombatIntensity(true);
     this.mode = 'playing';
+    this.warpPlayer(this.playerX,this.playerZ);
     if(this.playerRig){this.playerRig.weaponMount.visible=true;this.playerRig.flashlightMount.visible=true;}
     this.lastTimestamp = performance.now();
     this.emitHud();
@@ -1037,6 +1048,7 @@ export class SectorZeroEngine {
 
   private buildShowcaseScene() {
     this.clearDynamicScene();
+    this.vistaSky.mesh.visible=false;
     this.arenaRadius = 28;
     this.terrainHeightAmp = 0.3;
     const showcaseMission = getMission('m1-outpost');
@@ -2656,6 +2668,7 @@ export class SectorZeroEngine {
       const rightZ = -sinA;
       const lookX = rightX * this.showcaseOffsetCurrent;
       const lookZ = rightZ * this.showcaseOffsetCurrent;
+      if(this.camera.fov!==46){this.camera.fov=46;this.camera.updateProjectionMatrix();}
       this.camera.position.set(
         sinA * camR + lookX * 0.6,
         3.4 + Math.sin(elapsedSec * 0.6) * 0.16,
@@ -2911,13 +2924,20 @@ export class SectorZeroEngine {
     const shakeX = (Math.random() - 0.5) * this.screenShake * 0.9;
     const shakeY = (Math.random() - 0.5) * this.screenShake * 0.6;
     const desiredCamX = this.playerX + leadX + shakeX;
-    const desiredCamY = py + 21.5*this.zoomFactor + shakeY;
-    const desiredCamZ = this.playerZ + 17.5*this.zoomFactor + leadZ;
+    const indoor=this.indoors||this.bunkerActive||!!(this.ruinPlan&&containsRuin(this.ruinPlan,{x:this.playerX,z:this.playerZ},-.65));
+    const blocked=this.cameraView==='vista'&&!indoor&&vistaObstructed({x:this.playerX,z:this.playerZ},this.obstacles,this.zoomFactor,leadX,leadZ);
+    const targetBlend=targetVistaBlend(this.cameraView,indoor,blocked);
+    this.vistaBlend=THREE.MathUtils.damp(this.vistaBlend,targetBlend,(indoor||blocked)?9:3.6,dt);
+    const view=cameraProfile(this.vistaBlend,this.zoomFactor);
+    const desiredCamY = py + view.height + shakeY;
+    const desiredCamZ = this.playerZ + view.distance + leadZ;
 
     this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, desiredCamX, 6.5, dt);
-    this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, desiredCamY, 6.5, dt);
+    // Never sink below the nearby terrain while zoomed in/out on a cliff.
+    this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, Math.max(desiredCamY,this.groundHeightAt(desiredCamX,desiredCamZ)+3), 6.5, dt);
     this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, desiredCamZ, 6.5, dt);
-    this.camera.lookAt(this.playerX + leadX * 0.45, py + 1.0, this.playerZ + leadZ * 0.45);
+    if(Math.abs(this.camera.fov-view.fov)>.015){this.camera.fov=view.fov;this.camera.updateProjectionMatrix();}
+    this.camera.lookAt(this.playerX + leadX * 0.45, py + view.focusHeight, this.playerZ + leadZ * 0.45-view.focusAhead);
 
     // Keep sun shadow frustum centered around player for crisp dynamic shadows
     this.sunLight.position.set(
@@ -2928,6 +2948,8 @@ export class SectorZeroEngine {
     this.sunLight.target.position.set(this.playerX, py, this.playerZ);
 
     this.updateDeepWeather(dt);
+    const skyFog=this.scene.fog;
+    if(skyFog instanceof THREE.FogExp2)this.vistaSky.update(this.camera,!indoor&&this.vistaBlend>.04,this.mission.palette.skyTop,skyFog.color);
     const blackout=this.encounter?.kind==='blackout'&&!this.bunkerActive&&!this.indoors;
     if(blackout){this.sunLight.intensity*=.3;this.hemiLight.intensity*=.5;this.flashLight.intensity=Math.max(28,this.flashLight.intensity);}
     for(const o of this.reactiveScenery??[])o.art.update(dt,o.hp/o.maxHp,!blackout);
@@ -3086,8 +3108,11 @@ export class SectorZeroEngine {
   private warpPlayer(x:number,z:number){
     this.playerX=x;this.playerZ=z;this.aimWorldX=x;this.aimWorldZ=z-5;
     this.dashTimer=0;this.aiTick=0;this.roamTimer=0;this.roomRoamIndex=-1;this.transitionCooldown=2;
-    const y=this.groundHeightAt(x,z);this.camera.position.set(x,y+21.5*this.zoomFactor,z+17.5*this.zoomFactor);
-    this.camera.lookAt(x,y+1,z);this.playerRig?.root.position.set(x,y,z);
+    const y=this.groundHeightAt(x,z);this.vistaBlend=targetVistaBlend(this.cameraView,this.indoors||this.bunkerActive,false);const view=cameraProfile(this.vistaBlend,this.zoomFactor);
+    this.camera.position.set(x,y+view.height,z+view.distance);this.camera.fov=view.fov;this.camera.updateProjectionMatrix();
+    this.camera.lookAt(x,y+view.focusHeight,z-view.focusAhead);
+    if(this.scene.fog instanceof THREE.FogExp2)this.vistaSky.update(this.camera,!this.indoors&&!this.bunkerActive&&this.vistaBlend>.04,this.mission.palette.skyTop,this.scene.fog.color);
+    this.playerRig?.root.position.set(x,y,z);
   }
 
   private enterBunker(){
@@ -3716,6 +3741,7 @@ export class SectorZeroEngine {
     this.callbacks.onHudUpdate({
       heroLevel:getHeroLevel(this.save),heroXp:getHeroProgress(this.save).xp,homeTier:this.save.homeTier??0,
       homeLocation:!this.bunkerActive&&this.aftermathHome?{x:this.aftermathHome.group.position.x,z:this.aftermathHome.group.position.z}:null,
+      cameraView:this.cameraView,cameraInterior:this.indoors||this.bunkerActive,
       aiEnabled:this.aiEnabled,
       aiStatus:this.aiEnabled?(this.moveTouch.held?'MANUAL · AI FIRE':this.fieldAidStatus>0?'HEALING':this.aiDecision.status):'AI OFF',
       fieldAid:this.fieldAid,
@@ -3841,7 +3867,8 @@ export class SectorZeroEngine {
 
     if (this.mode !== 'playing') return;
 
-    if (e.code === 'KeyR') {
+    if(e.code==='KeyV'&&!e.repeat){this.toggleCameraView();}
+    else if (e.code === 'KeyR') {
       this.startReload();
     } else if (e.code === 'KeyF') {
       this.toggleFlashlight();
@@ -3962,7 +3989,7 @@ export class SectorZeroEngine {
     this.aftermathHome?.dispose();this.aftermathHome=null;for(const x of this.reactiveScenery??[])x.art.dispose();this.reactiveScenery=[];
     this.rainVisual?.dispose();this.rainVisual=null;
     this.surfaceImpact.dispose();
-    this.cinematicScatter.dispose();this.blastVfx?.dispose();
+    this.cinematicScatter.dispose();this.blastVfx?.dispose();this.vistaSky?.dispose();
     this.audio.dispose();
     this.renderer.dispose();
   }

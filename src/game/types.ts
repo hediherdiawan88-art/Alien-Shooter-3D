@@ -196,6 +196,8 @@ export interface WorldRoadSummary {
 }
 
 export interface HudSnapshot {
+  cameraView?:import('./cameraView').CameraView;
+  cameraInterior?:boolean;
   heroLevel?: number;
   heroXp?: number;
   homeTier?: number;

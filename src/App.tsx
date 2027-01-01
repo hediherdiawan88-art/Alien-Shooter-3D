@@ -603,6 +603,7 @@ export default function App() {
             setScreen('paused');
           }}
           onToggleFlashlight={() => engineRef.current?.toggleFlashlight()}
+          onToggleCameraView={()=>engineRef.current?.toggleCameraView()}
           onToggleSound={toggleSound}
           onSelectSlot={(idx) => engineRef.current?.selectWeaponBySlot(idx)}
           onThrowGrenade={() => engineRef.current?.triggerGrenade()}

@@ -1,6 +1,6 @@
 import { useState, type ReactNode, type CSSProperties } from 'react';
 import {
-  Bomb, Crosshair, Flashlight, HeartPulse, LogOut, MapPin, Pause,
+  Bomb, Box, Crosshair, Flashlight, HeartPulse, LogOut, MapPin, Pause,
   RotateCcw, Shield, Skull, Volume2, VolumeX, Zap,
 } from 'lucide-react';
 import { getWeapon } from '../game/data';
@@ -14,6 +14,7 @@ interface GameHudProps {
   soundEnabled: boolean;
   onTogglePause: () => void;
   onToggleFlashlight: () => void;
+  onToggleCameraView?:()=>void;
   onToggleSound: () => void;
   onSelectSlot: (idx: number) => void;
   onThrowGrenade: () => void;
@@ -75,7 +76,7 @@ function Magazine({hud}:{hud:HudSnapshot}) {
 }
 
 export function GameHud({
-  touchUi=false, hud, loadout, missionTitle, soundEnabled, onTogglePause, onToggleFlashlight,
+  touchUi=false, hud, loadout, missionTitle, soundEnabled, onTogglePause, onToggleFlashlight,onToggleCameraView,
   onToggleSound, onSelectSlot, onThrowGrenade, onExtractFreeRoam, onToggleAI, onConfirmMission,onCityTrade,
 }: GameHudProps) {
   const activeWeapon = getWeapon(hud.weaponId);
@@ -289,6 +290,11 @@ export function GameHud({
           </button>
           <button type="button" className={`sector-hud-icon ${hud.flashlightOn?'sector-tool-on':''}`}
             aria-label="Senter" aria-pressed={hud.flashlightOn} onClick={onToggleFlashlight} title={touchUi?"Senter":"Senter (F)"}><Flashlight size={16}/></button>
+          {onToggleCameraView&&<button type="button"
+            className={`sector-hud-icon ${hud.cameraView==='vista'?'sector-tool-on':''}`}
+            aria-label="Kamera 3D" aria-pressed={hud.cameraView==='vista'}
+            title={hud.cameraInterior?'Tampilan aman di ruangan (pilihan tersimpan)':hud.cameraView==='vista'?'Kamera panorama 3D · ketuk untuk taktis':'Kamera taktis · ketuk untuk panorama 3D'}
+            onClick={onToggleCameraView}><Box size={16}/></button>}
         </div>
         <button type="button" className={`sector-weapon pointer-events-auto ${hud.weaponId==='plasma'?'sector-weapon-plasma':''}`}
           onClick={cycleWeapon} aria-label={`${activeWeapon.name}, ${hud.ammo} dari ${hud.maxAmmo}. Ketuk untuk ganti senjata`}
