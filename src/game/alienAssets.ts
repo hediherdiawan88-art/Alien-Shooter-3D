@@ -30,7 +30,7 @@ export function alienAssetReady(key:Asset){return ready.has(key);}
 export interface ArtistAlien { group:THREE.Group; update(dt:number,pace:number,attack:boolean,hit:boolean):void; dispose():void }
 
 export function artistAssetKey(kind:EnemyKind, elite?:string):Asset {
- return elite==='Raja Venom'?'elite':elite==='Ratu Vesper'||elite==='Raja Abyssal'?'overlord':elite==='Raja Obsidian'?'brute':kind;
+ return elite==='Raja Venom'?'elite':elite==='Ratu Vesper'||elite==='Raja Abyssal'||elite==='Raja Terminus'?'overlord':elite==='Raja Obsidian'?'brute':kind;
 }
 export function targetArtistHeight(kind:EnemyKind,elite?:string) {
  return kind==='boss'?5.7:elite? (elite==='Ratu Vesper'?3.1:3.8):kind==='brute'?2.8:kind==='spitter'?1.9:kind==='stalker'?2.0:1.45;

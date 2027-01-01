@@ -21,6 +21,7 @@ import {AftermathHome,HOME_TIER_LABELS} from './aftermathHome';
 import {getHeroLevel,getHeroProgress} from './progression';
 import {enemyEvolution} from './enemyEvolution';
 import {afterMathDifficulty,bossNameForMission,styleAftermathWorld} from './aftermathStory';
+import { EXPEDITION_ENTRY, EXPEDITION_IDS, EXPEDITION_KING, EXPEDITION_NESTS, EXPEDITION_SIZE, EXPEDITION_TITLES, beginExpedition, expeditionIndex, expeditionSeed, expeditionPressure, expeditionGates, expeditionNestsCleared, expeditionResult, isExpedition, markNest, markScenery, nextExpeditionIndex, normalizeExpedition, sectorCleared, styleExpeditionWorld, visitExpeditionSector, type ExpeditionDirection, type ExpeditionRun, type ExpeditionGate } from './expedition';
 import {loadDeepActor,preloadDeepActors,type DeepActorKind} from './deepActors';
 import { decideCompanion, nextRoam, type CompanionDecision, type Point } from './survivorAi';
 import { preloadAlienAssets, makeArtistAlien, attachArtistAlien, alienAssetReady, type ArtistAlien } from './alienAssets';
@@ -338,6 +339,9 @@ export class SectorZeroEngine {
   private mode: EngineMode = 'showcase';
   private save: SaveData;
   private mission: MissionDef;
+  private expeditionRun:ExpeditionRun|null=null;
+  private expeditionGateArt:Array<{gate:ExpeditionGate;group:THREE.Group;ring:THREE.Mesh;light:THREE.PointLight}>=[];
+
   private arenaRadius = 34;
   private terrainHeightAmp = 0.45;
   private terrainSeed = 1;
@@ -774,6 +778,7 @@ export class SectorZeroEngine {
 
   public returnToShowcase(align: 'right' | 'left' = 'right') {
     this.mode = 'showcase';
+    this.expeditionRun=null;
     this.clearInput();
     this.showcaseOffsetTarget = align === 'right' ? -1.8 : 2.1;
     this.audio.setCombatIntensity(false);
@@ -827,12 +832,17 @@ export class SectorZeroEngine {
     this.throwGrenade();
   }
 
-  public startMission(missionId: string) {
+  public startMission(missionId: string, continuingExpedition=false) {
     this.audio.unlock();
+    if(!continuingExpedition){
+      this.expeditionRun=isExpedition(missionId)?beginExpedition(Math.floor(Math.random()*0x7fffffff)+1):null;
+      if(this.expeditionRun)missionId=EXPEDITION_ENTRY;
+    }
+
     this.mission = getMission(missionId);
     this.arenaRadius = this.mission.arenaRadius;
     this.terrainHeightAmp = this.mission.terrainHeightAmp;
-    this.terrainSeed = missionId.charCodeAt(1) * 7.3 + 3.1;
+    this.terrainSeed = this.expeditionRun ? expeditionSeed(this.expeditionRun)%1000/11 : missionId.charCodeAt(1) * 7.3 + 3.1;
     this.missionFinalized = false;
     this.missionFinishPending=false;this.clearInput();
     this.aiTick=0;this.roamTimer=0;this.roomRoamIndex=-1;this.eliteTimer=18+Math.random()*16;
@@ -896,8 +906,9 @@ export class SectorZeroEngine {
     this.currentZoneName = this.mission.type === 'boss' ? 'Kawah Inti' : 'Lapangan Utama';
 
     if (this.mission.type === 'freeroam') {
-      this.showBanner('FREE ROAM · Ikuti Lintasan Menyala Antar Zona', 3.0);
+      this.showBanner(this.expeditionRun?'AFTER THE FALL · '+this.mission.title.toUpperCase():'FREE ROAM · Ikuti Lintasan Menyala Antar Zona', 3.0);
       this.spawnFreeRoamNestsFromWaypoints();
+      if(this.expeditionRun){this.restoreExpeditionScenery();this.installExpeditionGates();}
       this.freeRoamSpawnTimer = 2.0;
     } else if (this.mission.type === 'boss') {
       this.showBanner('PERINGATAN · '+bossNameForMission(this.mission.id).toUpperCase());
@@ -917,6 +928,84 @@ export class SectorZeroEngine {
     this.emitHud();
   }
 
+  // Only an explicit player action at the outdoor gate moves between regions.
+  public travelExpedition(direction:ExpeditionDirection):string|null {
+    const run=this.expeditionRun;
+    if(!run||this.mode!=='playing'||this.missionFinalized||this.indoors||this.bunkerActive)return null;
+    const gate=expeditionGates(run.index,this.arenaRadius).find(g=>g.direction===direction);
+    if(!gate||Math.hypot(gate.x-this.playerX,gate.z-this.playerZ)>7.5||nextExpeditionIndex(run,direction)===null)return null;
+    const carry={hp:this.playerHp,shield:this.playerShield,ammo:{...this.ammoMap},
+      weapon:this.activeWeaponId,grenades:this.grenades,grenadeCooldown:this.grenadeCooldown,dashCooldown:this.dashCooldown,
+      shieldRegenDelay:this.shieldRegenDelay,fieldAid:this.fieldAid,fieldAidCooldown:this.fieldAidCooldown,
+      score:this.score,kills:this.kills,credits:this.creditsEarned,elapsed:this.elapsedTime,broken:this.breakablesBroken,
+      boost:this.boostTimer,relic:this.relicTimer,drone:this.droneTimer,weather:this.weatherClock,
+      flashlight:this.flashlightOn,zoom:this.zoomFactor};
+    if(!visitExpeditionSector(run,direction))return null;
+    const id=EXPEDITION_IDS[run.index];
+    this.startMission(id,true);
+    this.playerHp=Math.min(this.playerMaxHp,carry.hp);this.playerShield=Math.min(this.playerMaxShield,carry.shield);
+    this.ammoMap=carry.ammo;if(this.activeWeaponId!==carry.weapon)this.switchWeapon(carry.weapon);
+    this.grenades=Math.min(this.maxGrenades,carry.grenades);this.grenadeCooldown=carry.grenadeCooldown;
+    this.dashCooldown=carry.dashCooldown;this.shieldRegenDelay=carry.shieldRegenDelay;
+    this.fieldAid=carry.fieldAid;this.fieldAidCooldown=carry.fieldAidCooldown;
+    this.score=carry.score;this.kills=carry.kills;this.creditsEarned=carry.credits;this.elapsedTime=carry.elapsed;
+    this.breakablesBroken=carry.broken;this.boostTimer=carry.boost;this.relicTimer=carry.relic;this.droneTimer=carry.drone;
+    this.weatherClock=carry.weather;this.flashlightOn=carry.flashlight;this.zoomFactor=carry.zoom;
+    // Enter just inside the matching back/forward gate, never directly on its activation ring.
+    const arrival=expeditionGates(run.index,this.arenaRadius).find(g=>g.direction===(direction==='forward'?'back':'forward'));
+    const z=arrival?arrival.z-Math.sign(arrival.z)*5:0;
+    const [x,clearZ]=this.resolveObstacles(0,z,.95);this.warpPlayer(x,clearZ);
+    this.showBanner('JALUR TERBUKA · '+EXPEDITION_TITLES[run.index].toUpperCase(),3.2);
+    this.audio.playUiClick();this.emitHud();return id;
+  }
+  private clearExpeditionGates(){
+    for(const art of this.expeditionGateArt)this.releaseEventArt(art.group);
+    this.expeditionGateArt=[];
+  }
+  private installExpeditionGates(){
+    const run=this.expeditionRun;if(!run)return;
+    for(const gate of expeditionGates(run.index,this.arenaRadius)){
+      const group=new THREE.Group();group.position.set(gate.x,this.groundHeightAt(gate.x,gate.z),gate.z);
+      const ring=new THREE.Mesh(new THREE.TorusGeometry(3.35,.22,8,44),
+        new THREE.MeshBasicMaterial({color:'#67e8f9',transparent:true,opacity:.95}));
+      ring.position.y=3.5;group.add(ring);
+      const floor=this.makeEncounterRing(3.9,'#67e8f9',.6);floor.position.y=.16;group.add(floor);
+      const light=new THREE.PointLight('#67e8f9',16,15,1.8);light.position.y=3.2;group.add(light);
+      this.fxGroup.add(group);this.expeditionGateArt.push({gate,group,ring,light});
+      // Small route chevrons make the actual exit visible from the road.
+      const nearest=this.worldLayout?.zones.filter(z=>z.id!=='field').sort((a,b)=>Math.hypot(a.x-gate.x,a.z-gate.z)-Math.hypot(b.x-gate.x,b.z-gate.z))[0];
+      if(nearest){const dx=gate.x-nearest.x,dz=gate.z-nearest.z,count=Math.max(2,Math.floor(Math.hypot(dx,dz)/6));
+        for(let i=1;i<count;i++){const x=nearest.x+dx*i/count,z=nearest.z+dz*i/count;const a=buildPathChevron();
+          a.rotation.y=Math.atan2(dx,dz);a.position.set(x-gate.x,this.groundHeightAt(x,z)-group.position.y+.28,z-gate.z);
+          const m=(a.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial;m.color.set('#67e8f9');m.opacity=.8;group.add(a);
+        }
+      }
+    }
+  }
+  private restoreExpeditionScenery(){
+    const run=this.expeditionRun;if(!run)return;
+    for(const i of run.broken[run.index]){const b=this.breakables[i];if(b){b.alive=false;b.hp=0;this.entityGroup.remove(b.mesh);}}
+    for(const i of run.barrels[run.index]){const b=this.barrels[i];if(b){b.alive=false;b.hp=0;this.entityGroup.remove(b.mesh);}}
+  }
+  private updateExpedition(elapsed:number){
+    const run=this.expeditionRun;if(!run||this.bunkerActive||this.indoors)return;
+    for(const {gate,ring,light,group} of this.expeditionGateArt){
+      const opened=nextExpeditionIndex(run,gate.direction)!==null,color=opened?(gate.direction==='forward'?'#67e8f9':'#34d399'):'#fb7185';
+      (ring.material as THREE.MeshBasicMaterial).color.set(color);
+      ring.rotation.z=elapsed*.48;
+      light.color.set(color);light.intensity=(opened?16:6)*(1+.12*Math.sin(elapsed*5));
+      for(const obj of group.children){if(obj instanceof THREE.Mesh&&obj!==ring&&(obj.material instanceof THREE.MeshBasicMaterial))obj.material.color.set(color);}
+    }
+    if(run.index===EXPEDITION_SIZE-1&&expeditionNestsCleared(run)===EXPEDITION_NESTS*EXPEDITION_SIZE&&!run.kingDefeated&&!this.enemies.some(e=>e.elite===EXPEDITION_KING)){
+      // Use the authored overlord model and existing animated elite behavior.
+      for(let n=0;n<24;n++){
+        const a=n*Math.PI/12,r=19+n%3*3,x=Math.cos(a)*r,z=Math.sin(a)*r;
+        if(Math.hypot(x-this.playerX,z-this.playerZ)<11||!this.civilianClear({x,z})||this.ruinPlan&&containsRuin(this.ruinPlan,{x,z},5))continue;
+        const e=this.spawnEnemy('brute',x,z,EXPEDITION_KING);e.hp=Math.round(e.hp*2.6);e.maxHp=e.hp;e.damage=Math.round(e.damage*1.15);
+        this.showBanner('INTI KEHANCURAN · RAJA TERMINUS BANGKIT',4.2);this.audio.playBossRoar();break;
+      }
+    }
+  }
   private showBanner(text: string, duration = 2.6) {
     this.missionBanner = text;
     this.missionBannerTimer = duration;
@@ -962,6 +1051,7 @@ export class SectorZeroEngine {
 
   private clearDynamicScene() {
     this.clearSupport();
+    this.clearExpeditionGates();
     this.resetBunkerAreas();
     this.psxPopulation?.dispose();this.psxPopulation=null;this.ruinPopulation?.dispose();this.ruinPopulation=null;this.citizenShotTimer=0;
     this.livingCity?.dispose();this.livingCity=null;this.citySites=[];this.crashGuard=null;this.marketTradeTimer=0;
@@ -1154,8 +1244,9 @@ export class SectorZeroEngine {
     this.applyBiomeAtmosphere(mission);
     void preloadAftermathVehicleArt();
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    const layout=mission.type==='boss'?null:generateInterconnectedWorld(Math.floor(Math.random()*999999)+1,this.arenaRadius,mission.type==='freeroam');
-    if(layout)styleAftermathWorld(layout,mission.id);
+    const seed=this.expeditionRun?expeditionSeed(this.expeditionRun):Math.floor(Math.random()*999999)+1;
+    const layout=mission.type==='boss'?null:generateInterconnectedWorld(seed,this.arenaRadius,mission.type==='freeroam');
+    if(layout){if(this.expeditionRun)styleExpeditionWorld(layout,this.expeditionRun.index);else styleAftermathWorld(layout,mission.id);}
     if(mission.type==='freeroam'&&layout){
       const city=layout.zones.find(z=>z.id==='city')!;
       this.ruinPlan=chooseRuin(city,this.arenaRadius);
@@ -1424,12 +1515,12 @@ export class SectorZeroEngine {
       } else if (p.kind === 'car_sedan' || p.kind === 'car_truck' || p.kind === 'car_bus') {
         if(heavyArt){
           mesh=new THREE.Group();
-          const artist=readyAftermathVehicle(heavyArt,p.variant,p.variant%2===0);
+          const artist=readyAftermathVehicle(heavyArt,p.variant,!!this.expeditionRun||p.variant%2===0);
           if(artist)mesh.add(artist);else{
             mesh.add(buildWreckedVehicleProp(p.kind,p.variant));
-            void upgradeAftermathVehicleWhenReady(mesh,heavyArt,p.variant,p.variant%2===0);
+            void upgradeAftermathVehicleWhenReady(mesh,heavyArt,p.variant,!!this.expeditionRun||p.variant%2===0);
           }
-        }else if(p.kind==='car_sedan'&&p.variant%2===0){
+        }else if(p.kind==='car_sedan'&&p.variant%2===0&&!this.expeditionRun){
           mesh=new THREE.Group();addDeepProp(mesh,'covered_car',{x:0,y:0,z:0,width:2.7,height:1.7,depth:5.1});
         }else mesh = buildWreckedVehicleProp(p.kind, p.variant);
       } else if (p.kind === 'streetlamp') {
@@ -1443,6 +1534,10 @@ export class SectorZeroEngine {
       }
       mesh.position.set(p.x, this.groundHeightAt(p.x, p.z) - 0.04, p.z);
       mesh.rotation.y = p.rotY;
+      if(this.expeditionRun&&p.kind==='building'){
+        const collapse=Math.abs(Math.round(p.x*3+p.z*7))%4;
+        if(collapse<2){mesh.scale.y=collapse===0?.58:.78;mesh.position.y-=collapse===0?.65:.32;mesh.rotation.z=(collapse===0?.095:-.05);}
+      }
       if(p.kind==='crate'){
         this.entityGroup.add(mesh);
         this.breakables.push({kind:'wood_crate',x:p.x,z:p.z,radius:1.05,hp:40,alive:true,mesh});
@@ -1607,6 +1702,8 @@ export class SectorZeroEngine {
   private spawnFreeRoamNestsFromWaypoints() {
     if (!this.worldLayout) return;
     for (const wp of this.worldLayout.waypoints) {
+      const run=this.expeditionRun,preCleared=!!run&&run.cleared[run.index].includes(this.nests.length);
+      const hp=run?Math.round(360*(1+run.index*.36)):360;
       const mesh = buildAlienNestModel();
       mesh.position.set(wp.x, this.groundHeightAt(wp.x, wp.z), wp.z);
       this.entityGroup.add(mesh);
@@ -1614,15 +1711,17 @@ export class SectorZeroEngine {
       this.nests.push({
         x: wp.x,
         z: wp.z,
-        hp: 360,
-        maxHp: 360,
-        alive: true,
+        hp: preCleared?0:hp,
+        maxHp: hp,
+        alive: !preCleared,
         spawnTimer: 4 + Math.random() * 3,
         mesh,
         core,
       });
-      this.obstacles.push({x:wp.x,z:wp.z,radius:1.9,art:mesh,surface:'generic'});
+      if(preCleared){this.entityGroup.remove(mesh);const w=this.waypointBeacons.find(w=>w.index===wp.index);if(w)w.completed=true;}
+      else this.obstacles.push({x:wp.x,z:wp.z,radius:1.9,art:mesh,surface:'generic'});
     }
+    if(this.expeditionRun)this.advanceActiveWaypoint();
   }
 
   private spawnFreeRoamNests(count: number) {
@@ -1809,8 +1908,9 @@ export class SectorZeroEngine {
     const level=getHeroLevel(this.save);
     const evolution=enemyEvolution(level,0,elite==='Raja Abyssal');
     const storyScale=afterMathDifficulty(this.save,this.mission.id);
-    hp=Math.round(hp*evolution.hp*storyScale);damage=Math.round(damage*evolution.damage*Math.min(1.6,storyScale));
-    speed*=evolution.pace;scoreValue=Math.round(scoreValue*evolution.reward);creditValue=Math.round(creditValue*evolution.reward);
+    const pressure=this.expeditionRun?expeditionPressure(this.elapsedTime,this.expeditionRun.index,normalizeExpedition(this.save.expedition).successful):null;
+    hp=Math.round(hp*evolution.hp*storyScale*(pressure?.hp??1));damage=Math.round(damage*evolution.damage*Math.min(1.6,storyScale)*(pressure?.damage??1));
+    speed*=evolution.pace*(pressure?.pace??1);scoreValue=Math.round(scoreValue*evolution.reward);creditValue=Math.round(creditValue*evolution.reward);
     if(elite){
       radius*=1.45;hp=Math.round(hp*2.8);speed*=.84;damage=Math.round(damage*1.25);
       scoreValue*=4;creditValue*=4;shadowSize*=1.45;
@@ -1899,7 +1999,7 @@ export class SectorZeroEngine {
       const a=Math.random()*Math.PI*2,r=17+Math.random()*11;
       const x=this.playerX+Math.cos(a)*r,z=this.playerZ+Math.sin(a)*r;
       if((this.ruinPlan&&containsRuin(this.ruinPlan,{x,z},4))||Math.hypot(x,z)>this.arenaRadius-4||this.obstacles.some(o=>Math.hypot(o.x-x,o.z-z)<o.radius+3))continue;
-      this.spawnEnemy(v.kind,x,z,v.name);this.eliteTimer=32+Math.random()*24;
+      this.spawnEnemy(v.kind,x,z,v.name);this.eliteTimer=this.expeditionRun?Math.max(10,32-expeditionPressure(this.elapsedTime,this.expeditionRun.index,normalizeExpedition(this.save.expedition).successful).heat*2.1)+Math.random()*8:32+Math.random()*24;
       this.showBanner('ELITE MUNCUL · '+v.name.toUpperCase(),3.5);this.audio.playBossRoar();return;
     }
     this.eliteTimer=4;
@@ -2190,6 +2290,7 @@ export class SectorZeroEngine {
   private detonateBarrel(b: BarrelEntity) {
     if (!b.alive) return;
     b.alive = false;
+    if(this.expeditionRun&&!this.bunkerActive)markScenery(this.expeditionRun,'barrels',this.barrels.indexOf(b));
     this.entityGroup.remove(b.mesh);
     this.triggerExplosion(b.x, b.z, 7.2, 220, '#ff5500');
   }
@@ -2259,6 +2360,7 @@ export class SectorZeroEngine {
 
     if (br.hp <= 0) {
       br.alive = false;
+      if(this.expeditionRun&&!this.bunkerActive)markScenery(this.expeditionRun,'broken',this.breakables.indexOf(br));
       this.entityGroup.remove(br.mesh);
       this.breakablesBroken += 1;
       this.score += 65;
@@ -2301,6 +2403,7 @@ export class SectorZeroEngine {
     this.spawnParticles(nest.x, this.groundHeightAt(nest.x, nest.z) + 1.4, nest.z, '#84cc16', 5, 6, 0.28);
     if (nest.hp <= 0) {
       nest.alive = false;
+      if(this.expeditionRun&&!this.bunkerActive)markNest(this.expeditionRun,this.nests.indexOf(nest));
       this.entityGroup.remove(nest.mesh);
       // Remove obstacle collider
       this.obstacles = this.obstacles.filter((o) => Math.hypot(o.x - nest.x, o.z - nest.z) > 0.5);
@@ -2321,6 +2424,9 @@ export class SectorZeroEngine {
         }
       }
       this.advanceActiveWaypoint();
+      if(this.expeditionRun&&sectorCleared(this.expeditionRun)){
+        this.showBanner(expeditionNestsCleared(this.expeditionRun)===EXPEDITION_NESTS*EXPEDITION_SIZE?'SEMUA SARANG HANCUR · RAJA TERMINUS MENUNGGU DI HORIZON NOL':'SEKTOR BERSIH · JELAJAHI GERBANG LAIN',4);
+      }
     }
   }
 
@@ -2393,11 +2499,16 @@ export class SectorZeroEngine {
     }
 
     if(enemy.elite){
+      if(this.expeditionRun&&enemy.elite===EXPEDITION_KING){
+        this.expeditionRun.kingDefeated=true;
+        this.spawnPickup(enemy.x,enemy.z,'relic',180);
+        this.showBanner('RAJA TERMINUS TUMBANG · EKSPEDISI TUNTAS',5);
+      }
       this.spawnPickup(enemy.x,enemy.z,'shield',48);
       this.spawnPickup(enemy.x+1,enemy.z,'medkit',40);
       this.spawnPickup(enemy.x-1,enemy.z,'credit',80);
       if(!this.encounter?.actors.includes(enemy))this.spawnPickup(enemy.x,enemy.z+1,'relic',95);
-      this.showBanner(enemy.elite.toUpperCase()+' DIKALAHKAN · SUPLAI ELITE',3);
+      if(enemy.elite!==EXPEDITION_KING)this.showBanner(enemy.elite.toUpperCase()+' DIKALAHKAN · SUPLAI ELITE',3);
       return;
     }
     // Loot drops
@@ -2449,16 +2560,18 @@ export class SectorZeroEngine {
       this.audio.playMissionComplete();
     }
 
-    const nestsDestroyed = (this.outdoorArea?.nests??this.nests).filter((n) => !n.alive).length;
+    const expedition=this.expeditionRun?expeditionResult(this.expeditionRun):undefined;
+    const nestsDestroyed = this.expeditionRun?expeditionNestsCleared(this.expeditionRun):(this.outdoorArea?.nests??this.nests).filter((n) => !n.alive).length;
     const rewardBonus = victory
       ? this.mission.type === 'freeroam'
-        ? nestsDestroyed * 100
+        ? nestsDestroyed * 100+(expedition?.completed?3000:0)
         : this.mission.rewardCredits
       : 0;
 
     this.callbacks.onMissionEnd({
-      missionId: this.mission.id,
-      missionTitle: this.mission.title,
+      missionId: expedition?EXPEDITION_ENTRY:this.mission.id,
+      missionTitle: expedition?'After the Fall · Ekspedisi':this.mission.title,
+      expedition,
       victory,
       kills: this.kills,
       score: this.score,
@@ -2989,15 +3102,17 @@ export class SectorZeroEngine {
       }
     }
     this.updateWorldEvents(dt);
+    this.updateExpedition(elapsedSec);
     this.spawnRandomElite(dt);
     // Wave / Free Roam spawner logic
     if (this.mission.type === 'freeroam'&&!this.bunkerActive) {
       this.freeRoamSpawnTimer -= dt;
-      if (this.freeRoamSpawnTimer <= 0 && this.enemies.length < 22) {
+      const heat=this.expeditionRun?expeditionPressure(this.elapsedTime,this.expeditionRun.index,normalizeExpedition(this.save.expedition).successful):null;
+      if (this.freeRoamSpawnTimer <= 0 && this.enemies.length < (heat?.maxEnemies??22)) {
         const pool: EnemyKind[] = ['crawler', 'crawler', 'stalker', 'spitter'];
         if (this.kills > 18) pool.push('brute');
-        this.spawnEdgeEnemy(pool[Math.floor(Math.random() * pool.length)]);
-        this.freeRoamSpawnTimer = 3.2;
+        this.spawnEdgeEnemy(heat&&Math.random()<heat.bruteChance?'brute':pool[Math.floor(Math.random() * pool.length)]);
+        this.freeRoamSpawnTimer = heat?.spawnInterval??3.2;
       }
       // Active nests spawn defenders when player is nearby
       for (const nest of this.nests) {
@@ -3008,10 +3123,10 @@ export class SectorZeroEngine {
         const d = Math.hypot(nest.x - this.playerX, nest.z - this.playerZ);
         if (d < 34) {
           nest.spawnTimer -= dt;
-          if (nest.spawnTimer <= 0 && this.enemies.length < 26) {
+          if (nest.spawnTimer <= 0 && this.enemies.length < (heat?Math.min(32,heat.maxEnemies+2):26)) {
             const k: EnemyKind = Math.random() < 0.65 ? 'crawler' : Math.random() < 0.85 ? 'stalker' : 'spitter';
             this.spawnEnemy(k, nest.x + (Math.random() - 0.5) * 4, nest.z + (Math.random() - 0.5) * 4);
-            nest.spawnTimer = 6.5;
+            nest.spawnTimer = heat?Math.max(2.7,6.5/Math.max(1,heat.heat*.32)):6.5;
           }
         }
       }
@@ -3739,6 +3854,9 @@ export class SectorZeroEngine {
     const wpDist = activeWp ? Math.round(Math.hypot(activeWp.x - this.playerX, activeWp.z - this.playerZ)) : 0;
 
     this.callbacks.onHudUpdate({
+      expedition:this.expeditionRun?{index:this.expeditionRun.index,total:EXPEDITION_SIZE,heat:expeditionPressure(this.elapsedTime,this.expeditionRun.index,normalizeExpedition(this.save.expedition).successful).heat,
+        cleared:expeditionNestsCleared(this.expeditionRun),totalNests:EXPEDITION_SIZE*EXPEDITION_NESTS,kingDefeated:this.expeditionRun.kingDefeated,
+        gates:this.bunkerActive||this.indoors?[]:expeditionGates(this.expeditionRun.index,this.arenaRadius).map(g=>({...g,locked:nextExpeditionIndex(this.expeditionRun!,g.direction)===null,distance:Math.round(Math.hypot(g.x-this.playerX,g.z-this.playerZ))}))}:undefined,
       heroLevel:getHeroLevel(this.save),heroXp:getHeroProgress(this.save).xp,homeTier:this.save.homeTier??0,
       homeLocation:!this.bunkerActive&&this.aftermathHome?{x:this.aftermathHome.group.position.x,z:this.aftermathHome.group.position.z}:null,
       cameraView:this.cameraView,cameraInterior:this.indoors||this.bunkerActive,
@@ -3983,7 +4101,7 @@ export class SectorZeroEngine {
       this.realisticChar = null;
     }
 
-    this.clearSupport();this.clearEncounter();this.clearBossEffects();this.ruinVisual?.dispose();
+    this.clearSupport();this.clearExpeditionGates();this.clearEncounter();this.clearBossEffects();this.ruinVisual?.dispose();
     this.psxPopulation?.dispose();this.psxPopulation=null;this.ruinPopulation?.dispose();this.ruinPopulation=null;this.citizenShotTimer=0;
     this.livingCity?.dispose();this.livingCity=null;this.citySites=[];
     this.aftermathHome?.dispose();this.aftermathHome=null;for(const x of this.reactiveScenery??[])x.art.dispose();this.reactiveScenery=[];

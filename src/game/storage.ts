@@ -1,3 +1,5 @@
+import { armorEffects, rankGain, upgradeRank, veteranCost, WEAPON_UPGRADE_CAP } from './veteranUpgrades';
+import { normalizeExpedition } from './expedition';
 import { ARMOR_UPGRADES, DEFAULT_SAVE, getOperative, getWeapon, OPERATIVES } from './data';
 import { getHeroLevel, getHeroProgress, migrateHeroProgress } from './progression';
 import { normalizeAftermath, relicBonuses } from './aftermathStory';
@@ -24,15 +26,13 @@ export function loadSaveData(): SaveData {
       weaponFinishes: Object.fromEntries(Object.entries(parsed.weaponFinishes??{}).filter(([id,finish])=>['rifle','shotgun','smg','plasma','minigun'].includes(id)&&['original','ash','ocean','ember'].includes(String(finish)))),
       homeTier: typeof parsed.homeTier==='number'&&Number.isFinite(parsed.homeTier)?Math.max(0,Math.min(2,Math.floor(parsed.homeTier))):0,
       aftermath: normalizeAftermath(parsed.aftermath),
+      expedition: normalizeExpedition(parsed.expedition),
       heroProgress: migrateHeroProgress({heroProgress:parsed.heroProgress,selectedOperative,totalKills:parsed.totalKills??0}),
-      weaponUpgrades: {
-        ...structuredClone(DEFAULT_SAVE.weaponUpgrades),
-        ...(parsed.weaponUpgrades ?? {}),
-      },
-      armorUpgrades: {
-        ...structuredClone(DEFAULT_SAVE.armorUpgrades),
-        ...(parsed.armorUpgrades ?? {}),
-      },
+      weaponUpgrades: Object.fromEntries(Object.keys(DEFAULT_SAVE.weaponUpgrades).map(id=>{
+        const ranks=parsed.weaponUpgrades?.[id as WeaponId];
+        return [id,{damage:upgradeRank(ranks?.damage,WEAPON_UPGRADE_CAP),fireRate:upgradeRank(ranks?.fireRate,WEAPON_UPGRADE_CAP),mag:upgradeRank(ranks?.mag,WEAPON_UPGRADE_CAP)}];
+      })) as SaveData['weaponUpgrades'],
+      armorUpgrades: Object.fromEntries(ARMOR_UPGRADES.map(up=>[up.id,upgradeRank(parsed.armorUpgrades?.[up.id],up.maxLevel)])) as SaveData['armorUpgrades'],
       unlockedOperatives: Array.isArray(parsed.unlockedOperatives) && parsed.unlockedOperatives.length > 0
         ? parsed.unlockedOperatives
         : ['vanguard'],
@@ -61,52 +61,52 @@ export function persistSaveData(save: SaveData): void {
 
 export function getWeaponUpgradeCost(weaponId: WeaponId, currentLevel: number): number {
   const def = getWeapon(weaponId);
-  return Math.round(def.upgradeBaseCost * Math.pow(1.6, currentLevel - 1));
+  return veteranCost(def.upgradeBaseCost,1.6,currentLevel);
 }
 
 export function getArmorUpgradeCost(upgradeId: ArmorUpgradeId, currentLevel: number): number {
   const def = ARMOR_UPGRADES.find((u) => u.id === upgradeId)!;
-  return Math.round(def.baseCost * Math.pow(def.costMultiplier, currentLevel - 1));
+  return veteranCost(def.baseCost,def.costMultiplier,currentLevel);
 }
 
 export function computeWeaponStats(save: SaveData, weaponId: WeaponId): ComputedWeaponStats {
   const def = getWeapon(weaponId);
   const up = save.weaponUpgrades[weaponId] ?? { damage: 1, fireRate: 1, mag: 1 };
   return {
-    damage: Math.round(def.baseDamage * (1 + (up.damage - 1) * 0.24)),
-    fireRate: Number((def.fireRate * (1 + (up.fireRate - 1) * 0.14)).toFixed(2)),
-    magSize: Math.round(def.magSize * (1 + (up.mag - 1) * 0.22)),
-    reloadTime: Math.max(0.65, def.reloadTime * (1 - (up.mag - 1) * 0.08)),
+    damage: Math.round(def.baseDamage * (1 + rankGain(up.damage,.24,.12))),
+    fireRate: Number((def.fireRate * (1 + rankGain(up.fireRate,.14,.07))).toFixed(2)),
+    magSize: Math.round(def.magSize * (1 + rankGain(up.mag,.22,.10))),
+    reloadTime: Math.max(0.65, def.reloadTime * (1 - rankGain(up.mag,.08,.035))),
     pellets: def.pellets,
-    spread: Math.max(0.008, def.spread * (1 - (up.damage - 1) * 0.04)),
+    spread: Math.max(0.008, def.spread * (1 - rankGain(up.damage,.04,.02))),
     projectileSpeed: def.projectileSpeed,
     range: def.range,
-    pierce: def.pierce + (up.damage >= 5 ? 1 : 0),
+    pierce: def.pierce + (up.damage >= 5 ? 1 : 0) + (up.damage >= 10 ? 1 : 0),
     splashRadius: def.splashRadius,
   };
 }
 
 export function computePlayerStats(save: SaveData) {
   const op = getOperative(save.selectedOperative);
-  const plating = save.armorUpgrades.plating ?? 1;
-  const shield = save.armorUpgrades.shield ?? 1;
-  const servos = save.armorUpgrades.servos ?? 1;
-  const ordnance = save.armorUpgrades.ordnance ?? 1;
+  const plating = armorEffects.plating(save.armorUpgrades.plating ?? 1);
+  const shield = armorEffects.shield(save.armorUpgrades.shield ?? 1);
+  const servos = armorEffects.servos(save.armorUpgrades.servos ?? 1);
+  const ordnance = armorEffects.ordnance(save.armorUpgrades.ordnance ?? 1);
   const level=getHeroLevel(save), skills=getHeroProgress(save).skills;
   const levelBonus=level-1;
   const relics=relicBonuses(save.aftermath);
 
   return {
-    maxHp: Math.round(op.baseHp + (plating - 1) * 25 + levelBonus*3 + skills.vitality*12 + relics.hp),
-    damageReduction: Math.min(0.62, op.armorDamageReduction + (plating - 1) * 0.04 + skills.guard*.012),
-    maxShield: Math.round(op.baseShield + (shield - 1) * 22 + levelBonus*2 + skills.guard*9 + relics.shield),
-    shieldRegenRate: op.shieldRegenRate * (1 + (shield - 1) * 0.2 + skills.recovery*.06),
-    moveSpeed: op.baseSpeed * (1 + (servos - 1) * 0.06 + skills.mobility*.02 + Math.min(.15,levelBonus*.0025) + relics.speed),
-    dashCooldown: Math.max(.9, 2.8 * (1 - (servos - 1) * 0.1 - skills.stamina*.035)),
+    maxHp: Math.round(op.baseHp + plating.hp + levelBonus*3 + skills.vitality*12 + relics.hp),
+    damageReduction: Math.min(0.62, op.armorDamageReduction + plating.reduction + skills.guard*.012),
+    maxShield: Math.round(op.baseShield + shield.shield + levelBonus*2 + skills.guard*9 + relics.shield),
+    shieldRegenRate: op.shieldRegenRate * (1 + shield.regen + skills.recovery*.06),
+    moveSpeed: op.baseSpeed * (1 + servos.speed + skills.mobility*.02 + Math.min(.15,levelBonus*.0025) + relics.speed),
+    dashCooldown: Math.max(((save.armorUpgrades.servos??1)>5||skills.stamina>10) ? .65 : .9, 2.8 * (1 - servos.dash - skills.stamina*.035)),
     critChance: Math.min(0.6, op.critBonus + skills.focus*.012),
-    maxGrenades: 2 + Math.floor((ordnance - 1) / 2),
-    grenadeDamage: Math.round(145 * (1 + (ordnance - 1) * 0.25)),
-    grenadeRadius: 6.2 + (ordnance - 1) * 0.5,
-    pickupMagnetRange: 4.5 + (ordnance - 1) * 1.1 + (op.id==='survivor-shaun'?1.8:0),
+    maxGrenades: ordnance.capacity,
+    grenadeDamage: Math.round(145 * (1 + ordnance.damage)),
+    grenadeRadius: 6.2 + ordnance.radius,
+    pickupMagnetRange: 4.5 + ordnance.magnet + (op.id==='survivor-shaun'?1.8:0),
   };
 }

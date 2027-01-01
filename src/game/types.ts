@@ -131,9 +131,9 @@ export interface MissionDef {
 }
 
 export interface WeaponUpgradeState {
-  damage: number; // 1..5
-  fireRate: number; // 1..5
-  mag: number; // 1..5
+  damage: number; // 1..12
+  fireRate: number; // 1..12
+  mag: number; // 1..12
 }
 
 export type WeaponFinish='original'|'ash'|'ocean'|'ember';
@@ -146,6 +146,7 @@ export interface SaveData {
   heroProgress?: Partial<Record<OperativeId, HeroProgress>>;
   homeTier?: number;
   aftermath?: import('./aftermathStory').AftermathState;
+  expedition?: import('./expedition').ExpeditionProgress;
   totalKills: number;
   bestScore: number;
   selectedOperative: OperativeId;
@@ -196,6 +197,7 @@ export interface WorldRoadSummary {
 }
 
 export interface HudSnapshot {
+  expedition?: {index:number;total:number;heat:number;cleared:number;totalNests:number;kingDefeated:boolean;gates:Array<import('./expedition').ExpeditionGate & {locked:boolean;distance:number}>};
   cameraView?:import('./cameraView').CameraView;
   cameraInterior?:boolean;
   heroLevel?: number;
@@ -268,6 +270,7 @@ export interface HudSnapshot {
 }
 
 export interface MissionResult {
+  expedition?: import('./expedition').ExpeditionResult;
   missionId: string;
   missionTitle: string;
   victory: boolean;

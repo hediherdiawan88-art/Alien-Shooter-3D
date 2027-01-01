@@ -1,7 +1,7 @@
 import type { HeroProgress, HeroSkillId, OperativeId, SaveData } from './types';
 
-export const HERO_LEVEL_CAP = 100;
-export const HERO_SKILL_CAP = 10;
+export const HERO_LEVEL_CAP = 120;
+export const HERO_SKILL_CAP = 15;
 export const HERO_SKILLS: {id:HeroSkillId;name:string;description:string}[] = [
   {id:'vitality',name:'Vitalitas',description:'+12 HP tiap tingkat'},
   {id:'guard',name:'Pelindung',description:'+9 perisai dan 1,2% ketahanan'},

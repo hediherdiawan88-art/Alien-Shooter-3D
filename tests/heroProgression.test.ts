@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SAVE, OPERATIVES } from '../src/game/data';
 import { computePlayerStats, loadSaveData, persistSaveData } from '../src/game/storage';
-import { awardHeroXp, getHeroLevel, getHeroProgress, heroProgressInfo, upgradeHeroSkill, xpForLevel, HERO_XP_CAP, HERO_LEVEL_CAP } from '../src/game/progression';
+import { awardHeroXp, getHeroLevel, getHeroProgress, heroProgressInfo, upgradeHeroSkill, xpForLevel, HERO_XP_CAP, HERO_LEVEL_CAP, HERO_SKILL_CAP } from '../src/game/progression';
 import type { SaveData } from '../src/game/types';
 
 test('legacy save total kills migrate to veteran selected hero once, all old credits/missions preserved',()=>{
@@ -37,8 +37,8 @@ test('XP and upgrades stay per-hero, spend only earned points, bounded levels',(
  save=awardHeroXp(save,'survivor-lis',1e9);
  assert.equal(getHeroProgress(save).xp,HERO_XP_CAP);
  assert.equal(getHeroLevel(save),HERO_LEVEL_CAP);
- for(let i=0;i<15;i++)save=upgradeHeroSkill(save,'survivor-lis','stamina');
- assert.equal(getHeroProgress(save).skills.stamina,10);
+ for(let i=0;i<20;i++)save=upgradeHeroSkill(save,'survivor-lis','stamina');
+ assert.equal(getHeroProgress(save).skills.stamina,HERO_SKILL_CAP);
  assert.ok(computePlayerStats(save).dashCooldown<2.8);
  assert.equal(getHeroProgress(save,'vanguard').skills.vitality,1);
 });

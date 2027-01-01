@@ -1,3 +1,4 @@
+import { EXPEDITION_ENTRY, canStartExpedition, isExpedition, applyExpeditionResult, type ExpeditionDirection } from './game/expedition';
 import { MobileControls } from './components/MobileControls';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -16,6 +17,7 @@ import { GameHud } from './components/GameHud';
 import { MissionSelectPanel } from './components/MissionSelectPanel';
 import { getMission, getOperative, getWeapon, MISSIONS } from './game/data';
 import { awardHeroXp, getHeroLevel, upgradeHeroSkill } from './game/progression';
+import { ARMOR_UPGRADE_CAP, WEAPON_UPGRADE_CAP } from './game/veteranUpgrades';
 import { canStartMission, applyAftermathResult, beginNewGamePlus } from './game/aftermathStory';
 import { SectorZeroEngine } from './game/engine';
 import { afterOverlayPaint, isTouchUi, waitForReady } from './game/uiPlatform';
@@ -112,7 +114,7 @@ export default function App() {
           bestScore: Math.max(prev.bestScore, result.score),
           completedMissions: completed,
         };
-        return applyAftermathResult(result.victory?awardHeroXp(next,next.selectedOperative,result.isFreeRoam?70:120):next,result);
+        return applyExpeditionResult(applyAftermathResult(result.victory?awardHeroXp(next,next.selectedOperative,result.isFreeRoam?70:120):next,result),result);
       });
       setScreen(result.victory ? 'victory' : 'defeat');
     },
@@ -188,6 +190,7 @@ export default function App() {
   }, [screen,exitPrompt,exited]);
 
   const startMission = useCallback((missionId: string) => {
+    if(isExpedition(missionId))missionId=EXPEDITION_ENTRY;
     if(!canStartMission(saveRef.current,missionId)||!engineRef.current) return;
     void runLoading('Memasuki '+getMission(missionId).title,async()=>{
       const engine=engineRef.current;
@@ -203,6 +206,17 @@ export default function App() {
       if(ready)await waitForReady(engine.waitForPlayerRig(),3000);
     });
   }, [runLoading]);
+
+  const travelExpedition=useCallback((direction:ExpeditionDirection)=>{
+    void runLoading('Melintasi gerbang wilayah',async()=>{
+      const engine=engineRef.current;if(!engine)return;
+      const target=engine.travelExpedition(direction);if(!target)return;
+      setActiveMissionId(target);
+      engine.togglePause();
+      await waitForReady(engine.waitForPlayerRig());
+      engine.togglePause();
+    });
+  },[runLoading]);
 
   const returnToMenu = useCallback(() => {
     if(busyRef.current)return;
@@ -342,7 +356,7 @@ export default function App() {
       engineRef.current?.playUiSound();
       updateSave((prev) => {
         const cur = prev.weaponUpgrades[id]?.[stat] ?? 1;
-        if (cur >= 5) return prev;
+        if (!prev.unlockedWeapons.includes(id) || cur >= WEAPON_UPGRADE_CAP) return prev;
         const cost = getWeaponUpgradeCost(id, cur);
         if (prev.credits < cost) return prev;
         return {
@@ -351,7 +365,7 @@ export default function App() {
           weaponUpgrades: {
             ...prev.weaponUpgrades,
             [id]: {
-              ...prev.weaponUpgrades[id],
+              ...(prev.weaponUpgrades[id]??{damage:1,fireRate:1,mag:1}),
               [stat]: cur + 1,
             },
           },
@@ -366,7 +380,7 @@ export default function App() {
       engineRef.current?.playUiSound();
       updateSave((prev) => {
         const cur = prev.armorUpgrades[id] ?? 1;
-        if (cur >= 5) return prev;
+        if (cur >= ARMOR_UPGRADE_CAP) return prev;
         const cost = getArmorUpgradeCost(id, cur);
         if (prev.credits < cost) return prev;
         return {
@@ -493,7 +507,7 @@ export default function App() {
             <div className="sector-dashboard-actions pointer-events-auto mt-7 flex flex-col items-start gap-2.5 sm:flex-row sm:flex-wrap">
               <button
                 type="button"
-                onClick={() => startMission(MISSIONS.find(m=>m.type!=='freeroam'&&!save.completedMissions.includes(m.id)&&canStartMission(save,m.id))?.id??'m6-freeroam')}
+                onClick={() => startMission(MISSIONS.find(m=>m.type!=='freeroam'&&!save.completedMissions.includes(m.id)&&canStartMission(save,m.id))?.id??(canStartExpedition(save)?EXPEDITION_ENTRY:'m6-freeroam'))}
                 className="flex h-12 items-center gap-2.5 rounded-md bg-amber-500 px-6 text-sm font-bold text-zinc-950 transition-colors hover:bg-amber-400 cursor-pointer whitespace-nowrap"
               >
                 <Play className="h-4 w-4 fill-current" />
@@ -608,6 +622,7 @@ export default function App() {
           onSelectSlot={(idx) => engineRef.current?.selectWeaponBySlot(idx)}
           onThrowGrenade={() => engineRef.current?.triggerGrenade()}
           onExtractFreeRoam={() => engineRef.current?.extractFreeRoam()}
+          onTravelExpedition={travelExpedition}
           onToggleAI={() => engineRef.current?.toggleAI()}
           onCityTrade={()=>engineRef.current?.tradeCityMarket()}
           onConfirmMission={() => engineRef.current?.confirmMission()}
@@ -715,6 +730,9 @@ export default function App() {
               </div>
             </div>
 
+            {lastResult.expedition&&<div className="mt-3 rounded-md border border-orange-400/25 bg-orange-950/20 p-3 text-xs text-orange-200">
+              {lastResult.expedition.completed&&lastResult.victory?'RAJA TERMINUS TUMBANG · BONUS EKSPEDISI': 'Ekspedisi Setelah Kehancuran'}<br/>Wilayah {lastResult.expedition.visited}/4 · Sarang {lastResult.expedition.nests}/16 · {lastResult.expedition.kingDefeated?'Terminus dikalahkan':'Terminus masih hidup'}
+            </div>}
             {lastResult.isFreeRoam && (
               <div className="mt-3 text-xs text-zinc-300 font-mono-num">
                 Sarang alien dihancurkan: {lastResult.nestsDestroyed}

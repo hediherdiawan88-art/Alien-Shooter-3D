@@ -1,3 +1,4 @@
+import { isExpedition, EXPEDITION_ENTRY, canStartExpedition } from './expedition';
 import type { BiomePalette, MissionDef, MissionResult, SaveData } from './types';
 
 // Chapter two uses the existing authored connected-world engine and three
@@ -124,6 +125,7 @@ export function dailyGoalLabel(goal:DailyGoal){
  return {kills:'Eliminasi alien',score:'Kumpulkan skor',nests:'Bersihkan sarang Free Roam',wins:'Menangkan misi'}[goal.kind];
 }
 export function canStartMission(save:Pick<SaveData,'completedMissions'>,id:string):boolean{
+ if(isExpedition(id))return id===EXPEDITION_ENTRY&&canStartExpedition(save);
  const idx=(AFTERMATH_STORY_IDS as readonly string[]).indexOf(id);
  if(idx===0)return save.completedMissions.includes('m5-boss');
  if(idx>0)return save.completedMissions.includes(AFTERMATH_STORY_IDS[idx-1]);
@@ -132,6 +134,7 @@ export function canStartMission(save:Pick<SaveData,'completedMissions'>,id:strin
 }
 export function missionLockName(save:Pick<SaveData,'completedMissions'>,id:string):string|null{
  if(canStartMission(save,id))return null;
+ if(isExpedition(id))return id===EXPEDITION_ENTRY?'Apex Warden':'Gerbang Ekspedisi';
  const idx=(AFTERMATH_STORY_IDS as readonly string[]).indexOf(id);
  return idx===0?'Matriarch Leviathan':idx>0?AFTERMATH_MISSIONS[idx-1].title:'Apex Warden';
 }

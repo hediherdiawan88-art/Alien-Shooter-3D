@@ -1,4 +1,5 @@
-import { ArrowLeft, Check, Compass, Play, Skull, Lock, CalendarDays, Repeat, Gem } from 'lucide-react';
+import { EXPEDITION_ENTRY, EXPEDITION_MISSIONS, EXPEDITION_NESTS, EXPEDITION_SIZE, isExpedition, normalizeExpedition } from '../game/expedition';
+import { ArrowLeft, Check, Compass, Play, Skull, Lock, CalendarDays, Repeat, Gem, Globe2 } from 'lucide-react';
 import { MISSIONS } from '../game/data';
 import type { MissionDef, SaveData } from '../game/types';
 import { AFTERMATH_STORY_IDS, AFTERMATH_LEGENDARY_IDS, RARE_RELICS, MAX_NG_PLUS, normalizeAftermath, missionLockName, dailyGoalForSave, dailyGoalLabel, canBeginNewGamePlus, isAftermathMission } from '../game/aftermathStory';
@@ -17,12 +18,14 @@ export function MissionSelectPanel({
   onBeginNewGamePlus,
 }: MissionSelectPanelProps) {
   const campaign = MISSIONS.filter((m) => m.type === 'campaign' && !isAftermathMission(m.id));
-  const special = MISSIONS.filter((m) => m.type !== 'campaign' && !isAftermathMission(m.id));
+  const special = MISSIONS.filter((m) => m.type !== 'campaign' && !isAftermathMission(m.id) && !isExpedition(m.id));
   const aftermath = MISSIONS.filter((m)=>(AFTERMATH_STORY_IDS as readonly string[]).includes(m.id));
   const legendary = MISSIONS.filter((m)=>(AFTERMATH_LEGENDARY_IDS as readonly string[]).includes(m.id));
   const state = normalizeAftermath(save.aftermath);
   const daily=dailyGoalForSave(save);
   const ngReady=canBeginNewGamePlus(save);
+  const expedition=normalizeExpedition(save.expedition);
+  const expeditionLock=missionLockName(save,EXPEDITION_ENTRY);
 
   const renderCard = (m: MissionDef) => {
     const isCycleStory = state.cycle>0 && (AFTERMATH_STORY_IDS as readonly string[]).includes(m.id);
@@ -150,6 +153,17 @@ export function MissionSelectPanel({
             <p className="mt-1 text-xs text-zinc-300">{state.cycle>0?`Selesaikan ulang Aftermath (${state.cycleWins.length}/4) untuk putaran berikutnya.`:'Tamatkan Aftermath untuk memulai putaran lebih sulit.'} Hero, kredit, upgrade dan misi tetap tersimpan.</p>
             {onBeginNewGamePlus&&<button type="button" onClick={onBeginNewGamePlus} disabled={!ngReady} className="mt-2 w-full rounded-md border border-amber-400/30 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">{state.cycle>=MAX_NG_PLUS?'Tingkat maksimum':`Mulai New Game+ ${state.cycle+1}`}</button>}
           </div>
+        </div>
+        <div className="mb-5 rounded-xl border border-orange-400/40 bg-gradient-to-br from-orange-950/40 via-zinc-950/65 to-rose-950/40 p-4">
+          <div className="flex items-center gap-2 text-xs font-bold tracking-widest text-orange-300"><Globe2 size={18}/> EKSPANSI · AFTER THE FALL</div>
+          <h3 className="mt-1 text-xl font-display font-bold text-zinc-100">Dunia Setelah Kehancuran</h3>
+          <p className="mt-1 text-xs leading-relaxed text-zinc-300">Empat dunia Free Roam tersambung lewat jalan dan gerbang. Bebas maju atau kembali, nyawa, senjata dan seluruh hasil pertempuran terbawa. Bersihkan 16 sarang untuk membangunkan Raja Terminus di Horizon Nol. Makin lama, makin rusuh.</p>
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs font-mono-num text-orange-200"><span>Sektor {expedition.furthest}/{EXPEDITION_SIZE}</span><span>Rekor sarang {expedition.bestNests}/{EXPEDITION_SIZE*EXPEDITION_NESTS}</span><span>Ekspedisi tamat {expedition.successful}</span></div>
+          <div className="mt-3 flex flex-wrap gap-1.5">{EXPEDITION_MISSIONS.map((m,i)=><span key={m.id} className="rounded-md bg-white/5 px-2 py-1 text-[11px] text-zinc-300">{i+1}. {m.title}</span>)}</div>
+          <button type="button" aria-label="Mulai Ekspedisi Setelah Kehancuran" disabled={Boolean(expeditionLock)} onClick={()=>onStartMission(EXPEDITION_ENTRY)}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-orange-500 px-4 py-2.5 text-sm font-bold text-zinc-950 hover:bg-orange-400 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+            {expeditionLock?<Lock size={15}/>:<Compass size={16}/>} {expeditionLock?'Selesaikan '+expeditionLock:'Jelajahi Dunia Terhubung'}
+          </button>
         </div>
         <div className="mb-3 text-sm font-medium text-zinc-300">Misi Kampanye · Bab Awal</div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">

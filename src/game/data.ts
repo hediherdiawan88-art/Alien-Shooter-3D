@@ -1,3 +1,5 @@
+import { ARMOR_UPGRADE_CAP, armorEffects } from './veteranUpgrades';
+import { EXPEDITION_MISSIONS, normalizeExpedition } from './expedition';
 import { AFTERMATH_MISSIONS, DEFAULT_AFTER_MATH } from './aftermathStory';
 import type {
   ArmorUpgradeDef,
@@ -258,8 +260,8 @@ export const ARMOR_UPGRADES: ArmorUpgradeDef[] = [
     id: 'plating',
     name: 'Pelat Balistik',
     description: 'Menambah maksimum nyawa (HP) dan ketahanan terhadap serangan fisik alien.',
-    effectLabel: (lvl) => `+${(lvl - 1) * 25} HP · -${(lvl - 1) * 4}% DMG`,
-    maxLevel: 5,
+    effectLabel: (lvl) => `+${armorEffects.plating(lvl).hp} HP · -${Math.round(armorEffects.plating(lvl).reduction*100)}% DMG`,
+    maxLevel: ARMOR_UPGRADE_CAP,
     baseCost: 220,
     costMultiplier: 1.65,
   },
@@ -267,8 +269,8 @@ export const ARMOR_UPGRADES: ArmorUpgradeDef[] = [
     id: 'shield',
     name: 'Perisai Energi',
     description: 'Meningkatkan kapasitas perisai regeneratif dan kecepatan pengisian ulang perisai.',
-    effectLabel: (lvl) => `+${(lvl - 1) * 22} Perisai · +${(lvl - 1) * 20}% Regen`,
-    maxLevel: 5,
+    effectLabel: (lvl) => `+${armorEffects.shield(lvl).shield} Perisai · +${Math.round(armorEffects.shield(lvl).regen*100)}% Regen`,
+    maxLevel: ARMOR_UPGRADE_CAP,
     baseCost: 200,
     costMultiplier: 1.65,
   },
@@ -276,8 +278,8 @@ export const ARMOR_UPGRADES: ArmorUpgradeDef[] = [
     id: 'servos',
     name: 'Servo Gerak',
     description: 'Meningkatkan kecepatan lari dan mempercepat cooldown manuver dash taktis.',
-    effectLabel: (lvl) => `+${(lvl - 1) * 6}% Gerak · -${(lvl - 1) * 10}% CD Dash`,
-    maxLevel: 5,
+    effectLabel: (lvl) => `+${Math.round(armorEffects.servos(lvl).speed*100)}% Gerak · -${Math.round(armorEffects.servos(lvl).dash*100)}% CD Dash`,
+    maxLevel: ARMOR_UPGRADE_CAP,
     baseCost: 180,
     costMultiplier: 1.6,
   },
@@ -285,8 +287,8 @@ export const ARMOR_UPGRADES: ArmorUpgradeDef[] = [
     id: 'ordnance',
     name: 'Amunisi Taktis',
     description: 'Menambah daya ledak granat, kapasitas granat ekstra, dan jangkauan ambil item.',
-    effectLabel: (lvl) => `${2 + Math.floor((lvl - 1) / 2)} Granat · +${(lvl - 1) * 25}% Ledak`,
-    maxLevel: 5,
+    effectLabel: (lvl) => `${armorEffects.ordnance(lvl).capacity} Granat · +${Math.round(armorEffects.ordnance(lvl).damage*100)}% Ledak`,
+    maxLevel: ARMOR_UPGRADE_CAP,
     baseCost: 240,
     costMultiplier: 1.7,
   },
@@ -539,6 +541,7 @@ export const MISSIONS: MissionDef[] = [
     },
   },
   ...AFTERMATH_MISSIONS,
+  ...EXPEDITION_MISSIONS,
 ];
 
 export const DEFAULT_SAVE: SaveData = {
@@ -546,6 +549,7 @@ export const DEFAULT_SAVE: SaveData = {
   heroProgress: {},
   homeTier: 0,
   aftermath: structuredClone(DEFAULT_AFTER_MATH),
+  expedition: normalizeExpedition(null),
   totalKills: 0,
   bestScore: 0,
   selectedOperative: 'vanguard',

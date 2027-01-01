@@ -114,3 +114,10 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - Default outdoor panoramic camera with a lower, slanted perspective, a wider field of view and a forward focus point to reveal distant buildings and terrain. The world-space sky gradient blends into existing fog rather than exposing a hard horizon. Select the cube icon next to the flashlight (or V on desktop) to restore the tactical overhead camera. Preference is stored locally.
 - Existing pinch zoom and movement/aim controls are unchanged. Camera transitions are blended and the view automatically lifts near a blocking building/tree or in interiors, then restores the outdoor preference. Showcase framing is unchanged.
 - All Cinematic Blast VFX/audio, Survivor City populations, progression and weather preserved.
+
+## 0.12.0 — After the Fall
+- New endgame expedition **Dunia Setelah Kehancuran** opens after completing Apex Warden. Four connected outdoor sectors: Kota Abu, Hutan Hangus, Kuburan Industri and Horizon Nol. Approach the cyan/green gate and tap the travel button; return travel is supported. The existing Free Roam and campaign remain available.
+- HP, shield, ammunition, active equipment, credits, elapsed survival time and cleared nests carry over when crossing sectors. Four nests per sector; clearing all sixteen summons Raja Terminus in Horizon Nol. Destroyed scenery remains destroyed on revisiting a sector in the same expedition.
+- Pressure increases over time, sector depth and completed expeditions; stronger/frequent enemies and elite variants, with bounded mobile population and scaling. Successful extraction awards an additional 3,000 KR and records expedition statistics.
+- Veteran progression: hero level 120, weapon and armor rank 12, passive skill rank 15. The first five equipment ranks keep their original costs and stats. Previous saves and Android package identity remain compatible.
+- Android version code 17, version name 0.12.0-ashworld. The offline APK can be rebuilt using the documented Android build workflow; the optional repack helper preserves the existing Android wrapper and requires a fresh signature with the same authorized key.

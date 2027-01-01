@@ -7,6 +7,7 @@ import {
   getWeaponUpgradeCost,
 } from '../game/storage';
 import { HERO_SKILLS, HERO_SKILL_CAP, HERO_LEVEL_CAP, heroProgressInfo } from '../game/progression';
+import { WEAPON_UPGRADE_CAP } from '../game/veteranUpgrades';
 import type {
   HeroSkillId,
   ArmorUpgradeId,
@@ -136,7 +137,7 @@ export function ArmoryPanel({
             <div className="flex flex-col gap-3">
               <section className="rounded-lg border border-emerald-400/30 bg-emerald-950/30 p-3">
                 <div className="flex justify-between items-center"><div><div className="text-[11px] text-emerald-300 font-semibold">PROGRES HERO</div><h3 className="font-display text-xl text-zinc-100">Level {hero.level}</h3></div><div className="text-right"><b className="text-lg text-amber-400">{hero.points}</b><div className="text-[10px] text-zinc-400">Poin skill</div></div></div>
-                <div className="mt-2 text-xs text-zinc-300 flex justify-between"><span>XP {hero.xp.toLocaleString('id-ID')}</span><span>{hero.level>=HERO_LEVEL_CAP?'MAKS':hero.to-hero.xp+' XP lagi'}</span></div>
+                <div className="mt-2 text-xs text-zinc-300 flex justify-between"><span>XP {hero.xp.toLocaleString('id-ID')} · Maks Lv {HERO_LEVEL_CAP}</span><span>{hero.level>=HERO_LEVEL_CAP?'MAKS':hero.to-hero.xp+' XP lagi'}</span></div>
                 <div className="h-2 rounded-full bg-black/50 overflow-hidden mt-1"><div className="h-full bg-emerald-400 rounded-full" style={{width:hero.percent+'%'}}/></div>
                 <div className="mt-2 grid grid-cols-3 gap-1 text-xs text-zinc-300 text-center"><span>♥ {player.maxHp} HP</span><span>◆ {player.maxShield} Shield</span><span>⚡ {player.dashCooldown.toFixed(1)} dtk</span></div>
                 <div className="grid grid-cols-2 gap-1.5 mt-3">
@@ -328,7 +329,7 @@ export function ArmoryPanel({
                           ] as const
                         ).map((item) => {
                           const cost = getWeaponUpgradeCost(w.id, item.lvl);
-                          const maxed = item.lvl >= 5;
+                          const maxed = item.lvl >= WEAPON_UPGRADE_CAP;
                           const affordable = save.credits >= cost && !maxed;
                           return (
                             <button
@@ -344,12 +345,12 @@ export function ArmoryPanel({
                                   : 'border-white/10 bg-white/[0.02] text-zinc-500 cursor-not-allowed'
                               }`}
                             >
-                              <span className="text-[11px]">{item.label}</span>
+                              <span className="text-[11px]">{item.label}{item.lvl>=5&&!maxed?<small className="ml-1 text-amber-300">◆</small>:null}</span>
                               <span className="mt-0.5 font-mono-num text-xs font-semibold">
-                                Lv {item.lvl}/5
+                                Lv {item.lvl}/{WEAPON_UPGRADE_CAP}
                               </span>
                               <span className="font-mono-num text-[11px] text-amber-300">
-                                {maxed ? 'Maks' : `${cost} KR`}
+                                {maxed ? 'Maks' : `${cost.toLocaleString('id-ID')} KR`}
                               </span>
                             </button>
                           );
@@ -381,7 +382,7 @@ export function ArmoryPanel({
                         </h3>
                         <p className="mt-1 text-xs text-zinc-300">{up.description}</p>
                         <div className="mt-2 font-mono-num text-xs text-amber-300">
-                          {up.effectLabel(lvl)}
+                          Lv {lvl}/{up.maxLevel} · {up.effectLabel(lvl)}
                         </div>
                       </div>
                       <button
@@ -396,7 +397,7 @@ export function ArmoryPanel({
                             : 'bg-white/10 text-zinc-500 cursor-not-allowed'
                         }`}
                       >
-                        <span className="font-mono-num">{maxed ? 'Maks' : `${cost} KR`}</span>
+                        <span className="font-mono-num">{maxed ? 'Maks' : `${cost.toLocaleString('id-ID')} KR`}</span>
                       </button>
                     </div>
                     <div className="mt-3 flex gap-1.5">
