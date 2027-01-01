@@ -107,6 +107,7 @@ export function GameHud({
           </svg>
           <span className="sector-scope-mode">MENARA · FPS</span>
           <span className="sector-scope-zoom">{hud.towerScope.zoom.toFixed(1)}×</span>
+          {touchUi&&<span className="sector-scope-swipe">USAP LAYAR · BIDIK</span>}
         </div>
       </div>}
       {hud.damageFlash > 0.02 && <div className="pointer-events-none fixed inset-0" style={{

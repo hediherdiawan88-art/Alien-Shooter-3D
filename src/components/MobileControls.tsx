@@ -46,8 +46,24 @@ function DashGlyph() {
  </svg>
 }
 
-interface Props {onMove:StickChange;onAim:StickChange;onDash:()=>void;onReload:()=>void;dashCooldown:number;reloading:boolean;scope?:{zoom:number;ready:boolean};onScopeFire?:()=>void;onScopeZoom?:(delta:number)=>void}
-export function MobileControls({onMove,onAim,onDash,onReload,dashCooldown,reloading,scope,onScopeFire,onScopeZoom}:Props){
+// Keep the pointer captured while cooling/reloading; a disabled DOM button
+// would swallow pointer release or subsequent presses.
+function ScopeFireButton({ready,onTap,onHeld}:{ready:boolean;onTap?:()=>void;onHeld?:(held:boolean,cancel?:boolean)=>void}){
+ const active=useRef<number|null>(null),callback=useRef(onHeld);callback.current=onHeld;
+ const [pressed,setPressed]=useState(false);
+ function release(e:ReactPointerEvent<HTMLButtonElement>,cancel=false){
+   if(active.current!==e.pointerId)return;
+   active.current=null;setPressed(false);callback.current?.(false,cancel);
+ }
+ useEffect(()=>()=>{active.current=null;callback.current?.(false,true);},[]);
+ return <button className={'sector-scope-fire '+(pressed?'sector-scope-fire-held ':'')+(ready?'':'sector-scope-fire-cooling')} type="button"
+   aria-label="Tembak" aria-pressed={pressed} title="Ketuk atau tahan untuk menembak"
+   onPointerDown={e=>{if(e.button!==0||active.current!==null)return;e.preventDefault();e.stopPropagation();active.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);setPressed(true);callback.current?.(true);}}
+   onPointerUp={e=>release(e)} onPointerCancel={e=>release(e,true)} onLostPointerCapture={e=>release(e,true)}
+   onClick={e=>{if(e.detail===0)onTap?.();}}><Crosshair size={28}/><span>FIRE</span></button>;
+}
+interface Props {onMove:StickChange;onAim:StickChange;onDash:()=>void;onReload:()=>void;dashCooldown:number;reloading:boolean;scope?:{zoom:number;ready:boolean};onScopeFire?:()=>void;onScopeFireHeld?:(held:boolean,cancel?:boolean)=>void;onScopeZoom?:(delta:number)=>void}
+export function MobileControls({onMove,onAim,onDash,onReload,dashCooldown,reloading,scope,onScopeFire,onScopeFireHeld,onScopeZoom}:Props){
  if(scope)return <div className="sector-mobile-controls sector-scope-controls" aria-label="Kontrol FPS manual">
    <Stick key="scope" label="BIDIK" aim onChange={onAim}/>
    <div className="sector-scope-action-rail">
@@ -56,7 +72,7 @@ export function MobileControls({onMove,onAim,onDash,onReload,dashCooldown,reload
        <button type="button" aria-label="Zoom in" title="Perbesar" disabled={scope.zoom>=3} onClick={()=>onScopeZoom?.(.25)}><Plus size={17}/></button>
        <button type="button" aria-label="Isi ulang" title="Isi ulang" disabled={reloading} onClick={onReload}><ReloadGlyph active={reloading}/></button>
      </div>
-     <button className="sector-scope-fire" type="button" aria-label="Tembak" title="Tembak satu kali" disabled={!scope.ready} onClick={onScopeFire}><Crosshair size={28}/><span>FIRE</span></button>
+     <ScopeFireButton ready={scope.ready} onTap={onScopeFire} onHeld={onScopeFireHeld}/>
    </div>
  </div>;
  return <div className="sector-mobile-controls" aria-label="Kontrol sentuh">

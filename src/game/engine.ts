@@ -23,7 +23,7 @@ import {enemyEvolution} from './enemyEvolution';
 import {afterMathDifficulty,bossNameForMission,styleAftermathWorld} from './aftermathStory';
 import { EXPEDITION_ENTRY, EXPEDITION_KING, EXPEDITION_NESTS, EXPEDITION_SIZE, EXPEDITION_TITLES, EXPEDITION_CENTERS, EXPEDITION_WORLD_RADIUS, EXPEDITION_MISSIONS, EXPEDITION_COLORS, beginExpedition, expeditionSeed, expeditionPressure, expeditionNestsCleared, expeditionResult, isExpedition, markWorldNest, normalizeExpedition, sectorCleared, generateSeamlessExpedition, expeditionBlend, visitExpeditionPosition, expeditionRegionAt, type ExpeditionRun } from './expedition';
 import {loadDeepActor,preloadDeepActors,type DeepActorKind} from './deepActors';
-import { createTowerScope,stepScope,moveScopeMouse,zoomScope,scopeFov,scopeDirection,pickArcadeReticle,type TowerScope,type ArcadeReticleTarget } from './towerScope';
+import { createTowerScope,stepScope,moveScopeMouse,dragScope,scopeCadence,nearScopeSegment,zoomScope,scopeFov,scopeDirection,pickArcadeReticle,type TowerScope,type ArcadeReticleTarget } from './towerScope';
 import { planWatchtowers, buildWatchtower, beginClimb, beginDescent, advanceTower, towerEntryDistance, towerGroundMeleeAllowed, TOWER_RADIUS, type TowerRide, type WatchtowerSite } from './watchtower';
 import { decideCompanion, nextRoam, type CompanionDecision, type Point } from './survivorAi';
 import { preloadAlienAssets, makeArtistAlien, attachArtistAlien, alienAssetReady, type ArtistAlien } from './alienAssets';
@@ -349,13 +349,14 @@ export class SectorZeroEngine {
   private towerY=0;
   private scopeView:TowerScope|null=null;
   private scopeFireRequested=false;
+  private scopeFireHeld=false;
   private scopeFlash=0;
   private scopeHiddenTower:number|null=null;
   private scopeWanted(){return this.towerRide?.phase==='perched'&&!this.aiEnabled;}
   private syncScopeMode(){
-    if(this.scopeWanted()&&!this.scopeView){this.scopeView=createTowerScope(this.playerYaw);this.scopeFireRequested=false;this.mouseDown=false;}
+    if(this.scopeWanted()&&!this.scopeView){this.scopeView=createTowerScope(this.playerYaw);this.scopeFireRequested=false;this.scopeFireHeld=false;this.mouseDown=false;}
     else if(!this.scopeWanted()&&this.scopeView){
-      this.scopeView=null;this.scopeFireRequested=false;this.scopeFlash=0;
+      this.scopeView=null;this.scopeFireRequested=false;this.scopeFireHeld=false;this.scopeFlash=0;
       if(this.playerRig)this.playerRig.root.visible=true;
       const hidden=this.watchtowers?.find(t=>t.site.id===this.scopeHiddenTower);
       if(hidden)hidden.art.group.visible=true;this.scopeHiddenTower=null;
@@ -363,13 +364,17 @@ export class SectorZeroEngine {
     }
   }
   public triggerScopeFire(){
-    if(this.mode==='playing'&&this.scopeWanted()&&this.scopeView&&this.fireTimer<=0&&this.reloadTimer<=0)this.scopeFireRequested=true;
+    if(this.mode==='playing'&&this.scopeWanted()&&this.scopeView&&this.fireTimer<=.20&&this.reloadTimer<=0)this.scopeFireRequested=true;
+  }
+  public setScopeFireHeld(held:boolean,cancel=false){
+    if(!held){this.scopeFireHeld=false;if(cancel)this.scopeFireRequested=false;return;}
+    if(this.mode==='playing'&&this.scopeWanted()&&this.scopeView){this.scopeFireHeld=true;this.triggerScopeFire();}
   }
   public scopeZoom(delta:number){
     if(this.scopeWanted()&&this.scopeView){this.scopeView=zoomScope(this.scopeView,delta);this.emitHud();}
   }
 
-  private clearWatchtowers(){for(const t of this.watchtowers??[])t.art.dispose();this.watchtowers=[];this.towerRide=null;this.towerY=0;this.scopeView=null;this.scopeFireRequested=false;this.scopeFlash=0;this.scopeHiddenTower=null;}
+  private clearWatchtowers(){for(const t of this.watchtowers??[])t.art.dispose();this.watchtowers=[];this.towerRide=null;this.towerY=0;this.scopeView=null;this.scopeFireRequested=false;this.scopeFireHeld=false;this.scopeFlash=0;this.scopeHiddenTower=null;}
   private heroHeight(){return this.towerRide?this.towerY:this.groundHeightAt(this.playerX,this.playerZ);}
   public toggleWatchtower(){
     if(this.mode!=='playing'||this.bunkerActive||this.indoors||this.missionFinalized)return false;
@@ -392,7 +397,25 @@ export class SectorZeroEngine {
   }
   private expeditionCullTimer=0;
   private expeditionCullObjects:THREE.Object3D[]=[];
-  private expeditionSmoke:Array<{x:number;z:number;y:number;permanent:boolean;hits:number;hitAt:number;smokeUntil:number;next:number}>=[];
+  private expeditionSmoke:Array<{x:number;z:number;y:number;permanent:boolean;hits:number;hitAt:number;smokeUntil:number;fireUntil:number;next:number}>=[];
+  private buildingSmokeTimer=0;
+  private markBuildingHit(obs:ObstacleCollider){
+    if(this.bunkerActive||this.indoors)return;
+    const a=this.expeditionSmoke?.find(a=>Math.hypot(a.x-obs.x,a.z-obs.z)<.5);if(!a)return;
+    a.hits=this.elapsedTime-a.hitAt>3?1:a.hits+1;a.hitAt=this.elapsedTime;
+    if(a.hits>=4){a.smokeUntil=this.elapsedTime+16;a.fireUntil=this.elapsedTime+9;a.next=Math.min(a.next,this.elapsedTime);}
+  }
+  private updateBuildingSmoke(dt:number){
+    if(this.bunkerActive||this.indoors||!this.expeditionSmoke?.length)return;
+    this.buildingSmokeTimer-=dt;if(this.buildingSmokeTimer>0)return;this.buildingSmokeTimer=.25;
+    const nearby=this.expeditionSmoke.filter(a=>(a.permanent||a.smokeUntil>this.elapsedTime)&&Math.hypot(a.x-this.playerX,a.z-this.playerZ)<90)
+      .sort((a,b)=>Math.hypot(a.x-this.playerX,a.z-this.playerZ)-Math.hypot(b.x-this.playerX,b.z-this.playerZ)).slice(0,isSoftwareWebGL?4:7);
+    for(const a of nearby)if(a.next<=this.elapsedTime){
+      this.blastVfx?.emitSmoke(a.x,a.y,a.z,a.permanent?1.15:1.4);
+      if(a.fireUntil>this.elapsedTime)this.blastVfx?.emitSceneryFlame(a.x,a.y-.2,a.z);
+      a.next=this.elapsedTime+(a.fireUntil>this.elapsedTime?.42:.65);
+    }
+  }
 
   private arenaRadius = 34;
   private terrainHeightAmp = 0.45;
@@ -746,7 +769,7 @@ export class SectorZeroEngine {
     if(this.mode==='playing' && this.missionFinishPending) this.finishMission(true);
   }
   private clearInput = () => {
-    this.keys.clear();this.mouseDown=false;this.scopeFireRequested=false;
+    this.keys.clear();this.mouseDown=false;this.scopeFireRequested=false;this.scopeFireHeld=false;
     this.moveTouch={held:false,x:0,z:0};this.aimTouch={held:false,x:0,z:0};
     this.canvasTouches.clear();this.pinchDistance=0;
   };
@@ -754,10 +777,18 @@ export class SectorZeroEngine {
     if(e.pointerType!=='touch'||this.mode!=='playing')return;
     this.canvasTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});
     this.renderer.domElement.setPointerCapture(e.pointerId);this.pinchDistance=0;
+    if(this.canvasTouches.size===2){const [a,b]=[...this.canvasTouches.values()];this.pinchDistance=Math.hypot(a.x-b.x,a.y-b.y);}
+
   };
   private handlePinchMove = (e:PointerEvent)=>{
-    if(!this.canvasTouches.has(e.pointerId))return;
+    const previous=this.canvasTouches.get(e.pointerId);if(!previous)return;
     this.canvasTouches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    // While pinching, never rotate. After a finger lifts its remaining position
+    // becomes the new drag origin naturally (no gesture jump).
+    if(this.canvasTouches.size===1&&this.scopeView&&this.mode==='playing'){
+      this.scopeView=dragScope(this.scopeView,e.clientX-previous.x,e.clientY-previous.y,this.container.clientHeight||window.innerHeight);
+      return;
+    }
     if(this.canvasTouches.size!==2)return;
     const [a,b]=[...this.canvasTouches.values()];
     const d=Math.hypot(a.x-b.x,a.y-b.y);
@@ -994,9 +1025,6 @@ export class SectorZeroEngine {
       // Keep the entire world state and collision intact, render only local scenery.
       const dist=isSoftwareWebGL?92:120;
       for(const obj of this.expeditionCullObjects)obj.visible=Math.hypot(obj.position.x-this.playerX,obj.position.z-this.playerZ)<dist;
-      const nearby=this.expeditionSmoke.filter(a=>(a.permanent||a.smokeUntil>this.elapsedTime)&&Math.hypot(a.x-this.playerX,a.z-this.playerZ)<78)
-        .sort((a,b)=>Math.hypot(a.x-this.playerX,a.z-this.playerZ)-Math.hypot(b.x-this.playerX,b.z-this.playerZ)).slice(0,isSoftwareWebGL?4:7);
-      for(const a of nearby)if(a.next<=this.elapsedTime){this.blastVfx?.emitSmoke(a.x,a.y,a.z,a.permanent?1.15:1.4);a.next=this.elapsedTime+.65;}
 
     }
     if(run.index===EXPEDITION_SIZE-1&&expeditionNestsCleared(run)===EXPEDITION_NESTS*EXPEDITION_SIZE&&!run.kingDefeated&&!this.enemies.some(e=>e.elite===EXPEDITION_KING)){
@@ -1056,7 +1084,7 @@ export class SectorZeroEngine {
   private clearDynamicScene() {
     this.clearSupport();
     this.clearWatchtowers();
-    this.expeditionCullObjects=[];this.expeditionCullTimer=0;this.expeditionSmoke=[];
+    this.expeditionCullObjects=[];this.expeditionCullTimer=0;this.expeditionSmoke=[];this.buildingSmokeTimer=0;
     this.resetBunkerAreas();
     this.psxPopulation?.dispose();this.psxPopulation=null;this.ruinPopulation?.dispose();this.ruinPopulation=null;this.citizenShotTimer=0;
     this.livingCity?.dispose();this.livingCity=null;this.citySites=[];this.crashGuard=null;this.marketTradeTimer=0;
@@ -1566,11 +1594,11 @@ export class SectorZeroEngine {
           collider.art=visual.group;
           this.registerReactive('vehicle',visual,collider,heavyArt==='tank'?185:heavyArt==='armored'?150:120);
         }else this.obstacles.push(collider);
-        if(this.expeditionRun&&surface==='building'){
+        if(mission.type==='freeroam'&&surface==='building'){
           mesh.updateMatrixWorld(true);
           const box=new THREE.Box3().setFromObject(mesh);
           this.expeditionSmoke.push({x:p.x,z:p.z,y:Number.isFinite(box.max.y)?box.max.y-.15:mesh.position.y+4,
-            permanent:Math.abs(Math.round(p.x*13+p.z*7))%4===0,hits:0,hitAt:-100,smokeUntil:0,next:0});
+            permanent:!!this.expeditionRun&&Math.abs(Math.round(p.x*13+p.z*7))%4===0,hits:0,hitAt:-100,smokeUntil:0,fireUntil:0,next:0});
         }
       }
     }
@@ -2174,10 +2202,10 @@ export class SectorZeroEngine {
     const stats=computeWeaponStats(this.save,this.activeWeaponId),def=getWeapon(this.activeWeaponId);
     if(this.ammoMap[this.activeWeaponId]<=0){this.startReload();return;}
     this.ammoMap[this.activeWeaponId]--;this.citizenShotTimer=1.15;
-    this.fireTimer=Math.max(.65,1/stats.fireRate);this.scopeFlash=.17;this.audio.playShot(def.id);
+    this.fireTimer=scopeCadence(stats.fireRate);this.scopeFlash=.13;this.audio.playShot(def.id);
     this.camera.updateMatrixWorld(true);
     const ray=new THREE.Ray(this.camera.position.clone(),this.camera.getWorldDirection(new THREE.Vector3()));
-    type Target={kind:'enemy';entity:EnemyEntity}|{kind:'nest';entity:NestEntity};
+    type Target={kind:'enemy';entity:EnemyEntity}|{kind:'nest';entity:NestEntity}|{kind:'crate';entity:BreakableEntity}|{kind:'barrel';entity:BarrelEntity};
     const targets:ArcadeReticleTarget<Target>[]=[];
     for(const e of this.enemies){
       if(e.hp<=0)continue;
@@ -2185,23 +2213,37 @@ export class SectorZeroEngine {
       targets.push({value:{kind:'enemy',entity:e},center,radius:Math.max(.65,e.radius*1.06)});
     }
     for(const n of this.nests)if(n.alive)targets.push({value:{kind:'nest',entity:n},center:new THREE.Vector3(n.x,this.groundHeightAt(n.x,n.z)+1.4,n.z),radius:1.75});
-    const hit=pickArcadeReticle(ray,targets,stats.range*1.65);
-    if(hit){
-      // Rendered world scenery can obscure the purely virtual reticle target.
-      const targetArt=hit.target.kind==='enemy'?hit.target.entity.rig.root:hit.target.entity.mesh;
-      const own=this.towerRide?.site.id;
-      const art=this.obstacles.filter(o=>o.art&&o.towerId!==own&&o.art!==targetArt&&o.art.visible).map(o=>o.art!);
-      if(this.ruinVisual)art.push(this.ruinVisual.group);
-      const occlusion=new THREE.Raycaster(ray.origin,ray.direction,.08,Math.max(.08,hit.distance-.05));
-      const blocked=occlusion.intersectObjects(art,true)[0];
-      if(!blocked){
-        const damage=Math.round(stats.damage*1.8*Math.sqrt(stats.pellets));
-        if(hit.target.kind==='enemy'){
-          const e=hit.target.entity;
-          this.damageEnemy(e,damage,ray.direction.x,ray.direction.z,def.knockback);
-        }else this.damageNest(hit.target.entity,damage);
-        this.hitMarkerTimer=.22;this.spawnParticles(hit.point.x,hit.point.y,hit.point.z,'#67e8f9',6,5,.18);
-      }else this.spawnParticles(blocked.point.x,blocked.point.y,blocked.point.z,'#aabec8',4,4,.15);
+    for(const br of this.breakables)if(br.alive)targets.push({value:{kind:'crate',entity:br},center:new THREE.Vector3(br.x,this.groundHeightAt(br.x,br.z)+.65,br.z),radius:Math.max(.65,br.radius)});
+    for(const bar of this.barrels)if(bar.alive)targets.push({value:{kind:'barrel',entity:bar},center:new THREE.Vector3(bar.x,this.groundHeightAt(bar.x,bar.z)+.65,bar.z),radius:Math.max(.6,bar.radius)});
+    const range=stats.range*1.65,hit=pickArcadeReticle(ray,targets,range);
+    const targetArt=hit?(hit.target.kind==='enemy'?hit.target.entity.rig.root:hit.target.entity.mesh):null;
+    const own=this.towerRide?.site.id,limit=hit?Math.max(.08,hit.distance-.05):range,end=ray.at(limit,new THREE.Vector3());
+    const visible=this.obstacles.filter(o=>o.art&&o.towerId!==own&&o.art!==targetArt&&o.art.visible&&nearScopeSegment(o.x,o.z,o.radius,ray.origin.x,ray.origin.z,end.x,end.z));
+    const arts=visible.map(o=>o.art!);
+    if(this.ruinVisual&&this.ruinPlan&&nearScopeSegment(this.ruinPlan.x,this.ruinPlan.z,22,ray.origin.x,ray.origin.z,end.x,end.z))arts.push(this.ruinVisual.group);
+    const rc=new THREE.Raycaster(ray.origin,ray.direction,.08,limit);
+    const blocked=rc.intersectObjects(arts,true)[0];
+    const damage=Math.round(stats.damage*1.8*Math.sqrt(stats.pellets));
+    if(blocked){
+      let node:THREE.Object3D|null=blocked.object;
+      let obs:ObstacleCollider|undefined;
+      while(node&&!obs){obs=visible.find(o=>o.art===node);node=node.parent;}
+      if(blocked.face){const normal=blocked.face.normal.clone().transformDirection(blocked.object.matrixWorld);this.surfaceImpact.mark(blocked.point.x,blocked.point.y,blocked.point.z,normal,obs?.surface??'building');}
+      if(obs?.reactive)this.damageReactive(obs.reactive,damage);
+      if(obs?.surface==='building')this.markBuildingHit(obs);
+      this.audio.playImpact('metal',false,blocked.distance,0);
+      this.spawnParticles(blocked.point.x,blocked.point.y,blocked.point.z,'#aabec8',4,4,.15);this.hitMarkerTimer=.16;
+    }else if(hit){
+      switch(hit.target.kind){
+        case 'enemy':this.damageEnemy(hit.target.entity,damage,ray.direction.x,ray.direction.z,def.knockback);break;
+        case 'nest':this.damageNest(hit.target.entity,damage);break;
+        case 'crate':this.damageBreakable(hit.target.entity,damage);break;
+        case 'barrel':{
+          const b=hit.target.entity;b.hp-=damage;this.audio.playImpact('metal',b.hp<=0,hit.distance,0);
+          if(b.hp<=0)this.detonateBarrel(b);break;
+        }
+      }
+      this.hitMarkerTimer=.22;this.spawnParticles(hit.point.x,hit.point.y,hit.point.z,'#67e8f9',6,5,.18);
     }
     if(this.ammoMap[this.activeWeaponId]<=0)this.startReload();
   }
@@ -3186,7 +3228,9 @@ export class SectorZeroEngine {
       this.camera.fov=scopeFov(this.scopeView);this.camera.updateProjectionMatrix();
       const current=this.watchtowers.find(t=>t.site.id===this.towerRide?.site.id);
       if(current){current.art.group.visible=false;this.scopeHiddenTower=current.site.id;}
-      if(this.scopeFireRequested){this.scopeFireRequested=false;this.fireScopeArcade();}
+      if((this.scopeFireRequested||this.scopeFireHeld)&&this.fireTimer<=0&&this.reloadTimer<=0){
+        this.scopeFireRequested=false;this.fireScopeArcade();
+      }else if(this.reloadTimer>0&&!this.scopeFireHeld)this.scopeFireRequested=false;
     }else{
     const desiredCamY = py + view.height + shakeY;
     const desiredCamZ = this.playerZ + view.distance + leadZ;
@@ -3249,7 +3293,7 @@ export class SectorZeroEngine {
       }
     }
     this.updateWorldEvents(dt);
-    this.updateExpedition(dt);
+    this.updateExpedition(dt);this.updateBuildingSmoke(dt);
     if(this.scopeView){const current=this.watchtowers.find(t=>t.site.id===this.scopeHiddenTower);if(current)current.art.group.visible=false;}
     this.spawnRandomElite(dt);
     // Wave / Free Roam spawner logic
@@ -3793,12 +3837,7 @@ export class SectorZeroEngine {
               const isNest = this.nests.some(n => n.alive && Math.hypot(n.x-obs.x,n.z-obs.z)<0.4);
               this.audio.playImpact(isNest ? 'creature' : 'metal', false, Math.hypot(b.x-this.playerX,b.z-this.playerZ), (b.x-this.playerX)/20);
               if(obs.reactive)this.damageReactive(obs.reactive,b.damage);
-              if(obs.surface==='building'&&this.expeditionRun&&!this.bunkerActive){
-                const a=this.expeditionSmoke.find(a=>Math.hypot(a.x-obs.x,a.z-obs.z)<.5);
-                if(a){a.hits=this.elapsedTime-a.hitAt>3?1:a.hits+1;a.hitAt=this.elapsedTime;
-                  if(a.hits>=4){a.smokeUntil=this.elapsedTime+16;a.next=Math.min(a.next,this.elapsedTime);}
-                }
-              }
+              if(obs.surface==='building')this.markBuildingHit(obs);
               // Check if obstacle is actually an alien nest
               for (const nest of this.nests) {
                 if (nest.alive && Math.hypot(nest.x - obs.x, nest.z - obs.z) < 0.4) {
@@ -4155,7 +4194,7 @@ export class SectorZeroEngine {
       this.throwGrenade();
     } else if (e.code === 'Space') {
       e.preventDefault();
-      if(this.scopeView){if(!e.repeat)this.triggerScopeFire();return;}
+      if(this.scopeView){if(!e.repeat)this.setScopeFireHeld(true);return;}
       if (this.dashCooldown <= 0&&!this.towerRide) {
         const pStats = computePlayerStats(this.save);
         let dx = 0;
@@ -4192,6 +4231,7 @@ export class SectorZeroEngine {
 
   private handleKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
+    if(e.code==='Space'&&this.scopeView)this.setScopeFireHeld(false);
   };
 
   private handleMouseMove = (e: MouseEvent) => {
@@ -4207,7 +4247,7 @@ export class SectorZeroEngine {
     if (target && target.closest('button')) return;
     this.audio.unlock();
     if (e.button === 0) {
-      if(this.scopeView){this.triggerScopeFire();return;}
+      if(this.scopeView){this.setScopeFireHeld(true);return;}
       this.mouseDown = true;
     } else if (e.button === 2) {
       this.throwGrenade();
@@ -4215,7 +4255,7 @@ export class SectorZeroEngine {
   };
 
   private handleMouseUp = (e: MouseEvent) => {
-    if (e.button === 0) this.mouseDown = false;
+    if (e.button === 0){this.mouseDown=false;if(this.scopeView)this.setScopeFireHeld(false);}
   };
 
   private handleWheel = (e: WheelEvent) => {

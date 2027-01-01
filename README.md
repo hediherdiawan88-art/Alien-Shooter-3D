@@ -1,5 +1,5 @@
 # AFTERMATH: SECTOR ZERO
-### Pertahanan Terakhir Kemanusiaan · 0.12.3 Tower FPS
+### Pertahanan Terakhir Kemanusiaan · 0.12.4 Rusuh FPS
 
 Game action-survival 3D offline untuk Android dan browser. Jelajahi dunia pascakehancuran, bertahan dari alien, zombie dan mutan, tingkatkan hero, serta temukan ruang bawah tanah dan menara pengawas yang bisa dinaiki.
 
@@ -19,10 +19,10 @@ Game action-survival 3D offline untuk Android dan browser. Jelajahi dunia pascak
 - Alien, zombie dan mutan; event acak, bos bertahap, penyintas, dokter, kendaraan dan objek yang dapat rusak.
 - Kabut, siang/malam, hujan, efek ledakan dan asap, kamera panorama 3D; B1 dan laboratorium B2 bisa dijelajahi.
 - Upgrade hero hingga level 120, senjata dan armor hingga rank 12, skill hingga rank 15.
-- Menara pengawas: dekati segitiga biru di radar, pilih **Naik Menara**, matikan AI untuk memakai mode FPS. Joystick membidik, pinch atau tombol +/− mengatur zoom 1–3×, dan **FIRE** menembak secara manual. Saat turun, kontrol normal kembali.
+- Menara pengawas: dekati segitiga biru di radar, pilih **Naik Menara**, matikan AI untuk memakai mode FPS. Usap layar/reticle atau joystick membidik, pinch atau tombol +/− mengatur zoom 1–3×, dan **FIRE** dapat diketuk atau ditahan. Saat turun, kontrol normal kembali.
 - Android offline, penyimpanan progres lokal, layar landscape, tanpa login atau izin jaringan. Gunakan APK signed dengan paket dan kunci yang sama untuk pembaruan di tempat.
 
-**Status versi uji:** 121 tes otomatis lulus; mode FPS, perpindahan dunia, serta pergantian kamera diuji di browser. Uji performa perangkat Android fisik tetap diperlukan.
+**Status versi uji:** 123 tes otomatis lulus; mode FPS, perpindahan dunia, serta pergantian kamera diuji di browser. Uji performa perangkat Android fisik tetap diperlukan.
 
 Original user project: [Alien-Shooter-3D](https://github.com/hediherdiawan88-art/Alien-Shooter-3D). The Survivor AI branch preserves the existing campaign, boss, armory, Free Roam and local saves. See the version history below and the credited asset/license files.
 
@@ -163,3 +163,10 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - When a hero reaches the observation platform with AI off, the same world is viewed from a first-person arcade camera, with a large centered illuminated reticle. A joystick steers the view, not the hero; pinch zoom or +/− buttons provide 1×–3× camera zoom. On desktop, mouse/arrows aim and a click or Space fires.
 - The separate FIRE button fires one explicit virtual shot and consumes ordinary ammunition. Moving the view never fires; the reticle must intersect a fictional game enemy or nest, and rendered scenery may block the shot. AI on restores the prior third-person automatic tower mode; descending restores standard ground controls and camera.
 - Existing watchtowers, connected world, save/progression and Android package/signature remain intact. Version code 20, 0.12.3-fpsscope.
+
+
+## 0.12.4 — Rusuh FPS
+- Direct screen drag steers the virtual first-person camera; a larger aiming joystick remains optional. Two-finger pinch adjusts zoom without rotating the camera, and dragging resumes without an input jump when the second finger lifts.
+- Tap FIRE for one arcade shot or hold it to repeat at the equipped game's weapon cadence. The input remains captured during cooldown or reload and releases correctly on pointer cancellation, pause, AI toggle, or exit from the tower. Joystick and drag never fire on their own.
+- The manual FPS reticle now interacts with the existing game destructibles: crates, barrels, fences, screens, vehicles and other props. Repeated building hits produce temporary bounded roof flame and smoke VFX (no gameplay fire propagation). Existing monster/nest combat and world collision remain.
+- Android version code 21, 0.12.4-rusuhfps. Existing Openland and Watchtower save data remain compatible.

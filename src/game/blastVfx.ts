@@ -142,6 +142,16 @@ export class BlastVfx {
    vx:.16+this.rng()*.24,vy:.85+this.rng()*.45,vz:.1+this.rng()*.18,size:(1.15+this.rng()*.55)*s,growth:2.0,angle:this.rng()*6.28,spin:(this.rng()-.5)*.35,age:0,life:3.8+this.rng()*1.2,seed:this.rng(),opacity:.48});
   b.sync();
  }
+ /** Temporary arcade scenery flames; pooled visual effect, no damage. */
+ emitSceneryFlame(x:number,y:number,z:number){
+  if(![x,y,z].every(Number.isFinite))return;
+  const b=this.batches.flame;
+  b.mesh.material.uniforms.accent.value.set('#ff8630');
+  for(let i=0;i<3;i++)b.push({x:x+(this.rng()-.5)*1.5,y:y+.25,z:z+(this.rng()-.5)*1.5,
+   vx:(this.rng()-.5)*.22,vy:.9+this.rng()*.7,vz:(this.rng()-.5)*.22,size:1.05+this.rng()*.55,growth:1.35,
+   angle:this.rng()*6.28,spin:(this.rng()-.5)*.2,age:0,life:.65+this.rng()*.45,seed:this.rng(),opacity:.77});
+  b.sync();
+ }
  update(dt:number,ground:(x:number,z:number)=>number){
   const t=Math.max(0,Math.min(.12,Number.isFinite(dt)?dt:0));if(t===0)return;
   for(const b of Object.values(this.batches)){

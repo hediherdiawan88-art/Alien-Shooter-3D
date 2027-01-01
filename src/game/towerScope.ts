@@ -8,13 +8,25 @@ export const createTowerScope=(yaw:number):TowerScope=>({yaw,pitch:-.30,zoom:1})
 export const scopeFov=(scope:TowerScope)=>60/clamp(scope.zoom,1,3);
 export function stepScope(scope:TowerScope,x:number,z:number,dt:number):TowerScope{
  if(![x,z,dt].every(Number.isFinite))return scope;
- const rate=1.7/Math.sqrt(scope.zoom),t=clamp(dt,0,.1);
+ const rate=2.6/Math.sqrt(scope.zoom),t=clamp(dt,0,.1);
  return {...scope,yaw:Math.atan2(Math.sin(scope.yaw-x*rate*t),Math.cos(scope.yaw-x*rate*t)),pitch:clamp(scope.pitch-z*rate*t,-1.03,.24)};
 }
 export function moveScopeMouse(scope:TowerScope,dx:number,dy:number):TowerScope{
  if(![dx,dy].every(Number.isFinite))return scope;
  const sensitivity=.0035/Math.sqrt(scope.zoom);
  return {...scope,yaw:Math.atan2(Math.sin(scope.yaw-dx*sensitivity),Math.cos(scope.yaw-dx*sensitivity)),pitch:clamp(scope.pitch-dy*sensitivity,-1.03,.24)};
+}
+// Direct touchscreen camera gesture: independent of simulation frame rate.
+export function dragScope(scope:TowerScope,dx:number,dy:number,viewportHeight:number):TowerScope{
+ if(![dx,dy,viewportHeight].every(Number.isFinite)||viewportHeight<=0)return scope;
+ const scale=2.2/Math.max(240,viewportHeight)/Math.sqrt(scope.zoom);
+ return {...scope,yaw:Math.atan2(Math.sin(scope.yaw-dx*scale),Math.cos(scope.yaw-dx*scale)),pitch:clamp(scope.pitch-dy*scale,-1.03,.24)};
+}
+export function scopeCadence(fireRate:number){return Math.max(.065,1/Math.max(.1,Number.isFinite(fireRate)?fireRate:1));}
+/** Cheap bounding-circle cull for already-rendered fictional scene geometry. */
+export function nearScopeSegment(x:number,z:number,radius:number,ax:number,az:number,bx:number,bz:number){
+ const dx=bx-ax,dz=bz-az,t=clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1),0,1);
+ return Math.hypot(x-ax-t*dx,z-az-t*dz)<=radius+2;
 }
 export function zoomScope(scope:TowerScope,delta:number):TowerScope{
  return {...scope,zoom:clamp(scope.zoom+(Number.isFinite(delta)?delta:0),1,3)};

@@ -27,3 +27,10 @@ test('continuous roof smoke is bounded, non-explosive and fades when emissions s
  for(let i=0;i<60;i++)v.update(.12,()=>0);
  assert.equal(v.counts.smoke,0);v.dispose();
 });
+
+test('temporary scenery flames remain bounded and extinguish after emissions stop',()=>{
+ const v=new BlastVfx(true,()=>.6);
+ for(let i=0;i<100;i++){v.emitSceneryFlame(i%3,5,6);v.emitSmoke(i%3,5,6);}
+ assert.ok(v.counts.flame>0&&v.counts.flame<=24);assert.ok(v.counts.smoke<=42);assert.equal(v.counts.dust,0);
+ for(let i=0;i<60;i++)v.update(.12,()=>0);assert.equal(v.counts.flame,0);assert.equal(v.counts.smoke,0);v.dispose();
+});

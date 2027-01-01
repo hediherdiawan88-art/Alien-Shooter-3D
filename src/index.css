@@ -268,3 +268,9 @@
 .sector-scope-fire span {font:700 9px "Chakra Petch",sans-serif;letter-spacing:.12em;}
 .sector-scope-secondary button:disabled,.sector-scope-fire:disabled {opacity:.46;cursor:default;}
 @media(max-height:340px){.sector-scope-secondary button{width:32px;height:32px}.sector-scope-action-rail{gap:5px}.sector-scope-secondary{gap:4px}}
+
+/* A larger manual aiming stick; direct canvas dragging remains available. */
+.sector-scope-controls .sector-stick {width:clamp(88px,26vh,116px);height:clamp(88px,26vh,116px)}
+.sector-scope-fire-cooling {opacity:.72;}
+.sector-scope-fire-held {opacity:1;box-shadow:0 0 18px #67e8f95c,inset 0 0 20px #67e8f94c;transform:scale(.96);background:radial-gradient(circle,#44849a,#0c2632);}
+.sector-scope-swipe {position:absolute;top:103%;left:50%;transform:translateX(-50%);color:#bce8f4;font:700 8px "Chakra Petch",sans-serif;letter-spacing:.12em;white-space:nowrap;text-shadow:0 1px 4px #000;}

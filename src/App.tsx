@@ -621,6 +621,7 @@ export default function App() {
           dashCooldown={hud.dashCooldown} reloading={hud.reloading} onDash={()=>engineRef.current?.triggerDash()}
           onReload={()=>engineRef.current?.triggerReload()}
           scope={hud.towerScope} onScopeFire={()=>engineRef.current?.triggerScopeFire()}
+          onScopeFireHeld={(held,cancel)=>engineRef.current?.setScopeFireHeld(held,cancel)}
           onScopeZoom={delta=>engineRef.current?.scopeZoom(delta)}/>
         </>
       )}
