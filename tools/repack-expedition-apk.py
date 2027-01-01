@@ -10,7 +10,7 @@ p.add_argument('dist',type=pathlib.Path)
 p.add_argument('output',type=pathlib.Path)
 a=p.parse_args()
 old_name='0.11.3-vista-3d'
-new_name='0.12.0-ashworld'
+new_name='0.12.1-openland'
 assert len(old_name)==len(new_name)
 
 def manifest_version(data):
@@ -32,7 +32,7 @@ def manifest_version(data):
                     ns,n,raw,typed_size,z,typdata,val=struct.unpack_from('<IIIHBBI',b,at)
                     if n<len(resource_ids) and resource_ids[n]==0x0101021b:
                         assert typed_size==8 and typdata in (0x10,0x11) and val==16
-                        struct.pack_into('<I',b,at+16,17)
+                        struct.pack_into('<I',b,at+16,18)
                         code_patched+=1
             manifest_count+=1
         o+=size

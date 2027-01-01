@@ -134,7 +134,7 @@ export function canStartMission(save:Pick<SaveData,'completedMissions'>,id:strin
 }
 export function missionLockName(save:Pick<SaveData,'completedMissions'>,id:string):string|null{
  if(canStartMission(save,id))return null;
- if(isExpedition(id))return id===EXPEDITION_ENTRY?'Apex Warden':'Gerbang Ekspedisi';
+ if(isExpedition(id))return id===EXPEDITION_ENTRY?'semua misi kampanye dan bos':'Ekspedisi';
  const idx=(AFTERMATH_STORY_IDS as readonly string[]).indexOf(id);
  return idx===0?'Matriarch Leviathan':idx>0?AFTERMATH_MISSIONS[idx-1].title:'Apex Warden';
 }

@@ -233,3 +233,15 @@
  .sector-loading-emblem {width:52px;height:52px;}
  .sector-loading-emblem svg {width:26px;height:26px;}
 }
+
+/* Tactical controls belong to the weapon side; leave the movement thumb clear. */
+.sector-hud-bottom {justify-content:flex-end;gap:9px}
+.sector-tactical-tools {gap:5px;align-self:flex-end}
+@media (pointer:coarse), (max-width:700px) {
+ .sector-hud-bottom {gap:8px;bottom:calc(var(--sector-stick-size) + var(--sector-hud-edge) + 22px)}
+ /* Immediately above the dash/reload rail, ending before the fire stick. */
+ .sector-hud-bottom .sector-tactical-tools {
+  position:absolute;right:calc(var(--sector-stick-size) + 7px);
+  bottom:calc(2px - var(--sector-stick-size) / 2);gap:5px;
+ }
+}

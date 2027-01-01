@@ -20,3 +20,10 @@ test('chain bursts cannot grow beyond fixed pools, fog is honored by all batches
  for(const obj of v.group.children){const mesh=obj as any;assert.equal(mesh.material.fog,true);assert.equal(mesh.material.depthWrite,false);}
  v.clear();assert.ok(v.group.children.every(o=>!o.visible));v.emit(NaN,0,0);assert.equal(v.counts.smoke,0);v.dispose();
 });
+test('continuous roof smoke is bounded, non-explosive and fades when emissions stop',()=>{
+ const v=new BlastVfx(true,()=>.6);
+ for(let i=0;i<100;i++)v.emitSmoke(i%5,5,8);
+ assert.equal(v.counts.flame,0);assert.equal(v.counts.ember,0);assert.ok(v.counts.smoke>0&&v.counts.smoke<=42);
+ for(let i=0;i<60;i++)v.update(.12,()=>0);
+ assert.equal(v.counts.smoke,0);v.dispose();
+});

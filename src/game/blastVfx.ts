@@ -134,6 +134,14 @@ export class BlastVfx {
   };
   spawn('flame',low?9:15);spawn('smoke',low?11:18);spawn('dust',low?9:15);spawn('ember',low?12:22);
  }
+ /** Bounded continuous smoke from fictional ruined scenery, with no damage. */
+ emitSmoke(x:number,y:number,z:number,scale=1){
+  if(![x,y,z,scale].every(Number.isFinite))return;
+  const s=THREE.MathUtils.clamp(scale,.55,1.7),b=this.batches.smoke;
+  for(let i=0;i<2;i++)b.push({x:x+(this.rng()-.5)*.6,y:y+.25,z:z+(this.rng()-.5)*.6,
+   vx:.16+this.rng()*.24,vy:.85+this.rng()*.45,vz:.1+this.rng()*.18,size:(1.15+this.rng()*.55)*s,growth:2.0,angle:this.rng()*6.28,spin:(this.rng()-.5)*.35,age:0,life:3.8+this.rng()*1.2,seed:this.rng(),opacity:.48});
+  b.sync();
+ }
  update(dt:number,ground:(x:number,z:number)=>number){
   const t=Math.max(0,Math.min(.12,Number.isFinite(dt)?dt:0));if(t===0)return;
   for(const b of Object.values(this.batches)){

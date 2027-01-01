@@ -1,6 +1,6 @@
 // AFTER THE FALL: fictional connected expedition. No internet or new assets required.
 import type { BiomePalette, MissionDef, SaveData } from './types';
-import type { GeneratedWorld } from './worldGen';
+import { generateInterconnectedWorld, type GeneratedWorld } from './worldGen';
 
 const ash: BiomePalette = {
  skyTop:'#151821',skyHorizon:'#65534c',fogColor:'#4e4b4d',fogDensity:.014,
@@ -31,9 +31,33 @@ export const EXPEDITION_MISSIONS:MissionDef[]=[
 ];
 export const expeditionIndex=(id:string)=>EXPEDITION_IDS.indexOf(id as ExpeditionId);
 export const isExpedition=(id:string)=>expeditionIndex(id)>=0;
+// Free Roam has no finite victory flag; every authored campaign and boss must be completed.
+export const EXPEDITION_REQUIRED_MISSIONS=['m1-outpost','m2-refinery','m3-canyon','m4-volcanic','m5-boss','m7-industrial','m8-infected-woods','m9-abandoned-station','m10-legendary','m11-glass-wraith','m12-null-behemoth'] as const;
 export function canStartExpedition(save:Pick<SaveData,'completedMissions'>){
- return save.completedMissions.includes('m10-legendary');
+ return EXPEDITION_REQUIRED_MISSIONS.every(id=>save.completedMissions.includes(id));
 }
+export const EXPEDITION_WORLD_RADIUS=220;
+export const EXPEDITION_CENTERS=[{x:-80,z:80},{x:-80,z:-80},{x:80,z:80},{x:80,z:-80}] as const;
+export const EXPEDITION_COLORS=['#e1d9d4','#d9dfb8','#c9d9ef','#f2c5bd'] as const;
+export function expeditionRegionAt(x:number,z:number){return (x>=0?2:0)+(z<0?1:0);}
+export function visitExpeditionPosition(run:ExpeditionRun,x:number,z:number){
+ const previous=run.index,index=expeditionRegionAt(x,z);
+ // 1.5m hysteresis avoids banners flickering while standing on a boundary.
+ if(index!==previous&&((index^previous)&2?Math.abs(x)>1.5:true)&&((index^previous)&1?Math.abs(z)>1.5:true)){
+  run.index=index;if(!run.visited.includes(index))run.visited.push(index);
+ }
+ return previous!==run.index;
+}
+export function markWorldNest(run:ExpeditionRun,globalIndex:number){
+ if(!Number.isInteger(globalIndex)||globalIndex<0||globalIndex>=EXPEDITION_SIZE*EXPEDITION_NESTS)return;
+ const region=Math.floor(globalIndex/EXPEDITION_NESTS),local=globalIndex%EXPEDITION_NESTS;
+ if(!run.cleared[region].includes(local))run.cleared[region].push(local);
+}
+export function expeditionBlend(x:number,z:number){
+ const smooth=(v:number)=>{const t=Math.max(0,Math.min(1,(v+28)/56));return t*t*(3-2*t);};
+ const e=smooth(x),n=smooth(-z);return [(1-e)*(1-n),(1-e)*n,e*(1-n),e*n];
+}
+
 export type ExpeditionDirection='back'|'forward';
 export interface ExpeditionRun{
  seed:number;index:number;visited:number[];cleared:number[][];broken:number[][];barrels:number[][];kingDefeated:boolean;
@@ -103,7 +127,7 @@ const segmentDist=(x:number,z:number,ax:number,az:number,bx:number,bz:number)=>{
 // Actual existing terrain/artist props adapted to a devastated world.
 // Extend roads through the gate and reserve a clear arrival corridor, rather than
 // adding obstructions. Existing mission objective coordinates never move.
-export function styleExpeditionWorld(layout:GeneratedWorld,index:number){
+export function styleExpeditionWorld(layout:GeneratedWorld,index:number,withGateRoads=true){
  const region=EXPEDITION_TITLES[index];
  const zoneNames={field:'Pos '+region,warehouse:'Gudang Runtuh',forest:'Pohon Hangus',city:'Distrik Reruntuhan',vehicles:'Bangkai Kendaraan'};
  for(const z of layout.zones)z.name=zoneNames[z.id];
@@ -114,7 +138,7 @@ export function styleExpeditionWorld(layout:GeneratedWorld,index:number){
   if(p.kind==='building')p.variant=2;
   if(p.kind==='car_sedan')p.variant=0; // existing authored wreck model
  }
- const gates=expeditionGates(index,layout.arenaRadius);
+ const gates=withGateRoads?expeditionGates(index,layout.arenaRadius):[];
  for(const g of gates){
   const nearest=layout.zones.filter(z=>z.id!=='field').sort((a,b)=>Math.hypot(a.x-g.x,a.z-g.z)-Math.hypot(b.x-g.x,b.z-g.z))[0];
   if(!nearest)continue;
@@ -124,4 +148,29 @@ export function styleExpeditionWorld(layout:GeneratedWorld,index:number){
   layout.breakables=layout.breakables.filter(p=>segmentDist(p.x,p.z,road.ax,road.az,road.bx,road.bz)>3.2&&Math.hypot(p.x-g.x,p.z-g.z)>5.8);
  }
  return layout;
+}
+
+// One physical map, one coordinate system and one set of gameplay entities.
+// The four original deterministic layouts are translated into adjacent quadrants.
+export function generateSeamlessExpedition(run:ExpeditionRun):GeneratedWorld{
+ const regions=EXPEDITION_MISSIONS.map((m,i)=>styleExpeditionWorld(generateInterconnectedWorld(expeditionSeed(run,i),m.arenaRadius,true),i,false));
+ const world:GeneratedWorld={seed:run.seed,arenaRadius:EXPEDITION_WORLD_RADIUS,zones:[],roads:[],routeOrder:[],waypoints:[],props:[],breakables:[],spawnX:EXPEDITION_CENTERS[0].x,spawnZ:EXPEDITION_CENTERS[0].z,zoneSummaries:[],roadSummaries:[]};
+ for(const [i,region] of regions.entries()){
+  const {x,z}=EXPEDITION_CENTERS[i];
+  const point=<T extends {x:number;z:number}>(p:T):T=>({...p,x:p.x+x,z:p.z+z});
+  for(const a of region.zones)world.zones.push({...point(a),name:a.id==='field'?EXPEDITION_TITLES[i]:a.name,color:EXPEDITION_COLORS[i]});
+  world.zoneSummaries.push(...region.zoneSummaries.map(a=>({...point(a),name:a.id==='field'?EXPEDITION_TITLES[i]:a.name,color:EXPEDITION_COLORS[i]})));
+  world.props.push(...region.props.map(point));world.breakables.push(...region.breakables.map(point));
+  world.waypoints.push(...region.waypoints.map((a,j)=>({...point(a),index:i*EXPEDITION_NESTS+j,name:EXPEDITION_TITLES[i]+' · '+a.name})));
+  world.routeOrder.push(...region.routeOrder);
+  for(const r of region.roads){const road={...r,ax:r.ax+x,az:r.az+z,bx:r.bx+x,bz:r.bz+z};world.roads.push(road);world.roadSummaries.push(road);}
+ }
+ for(const [a,b] of [[0,1],[0,2],[1,3],[2,3]]){
+  const A=EXPEDITION_CENTERS[a],B=EXPEDITION_CENTERS[b];
+  const road={from:'field' as const,to:'field' as const,ax:A.x,az:A.z,bx:B.x,bz:B.z,isMainRoute:true};
+  world.roads.push(road);world.roadSummaries.push(road);
+  world.props=world.props.filter(p=>segmentDist(p.x,p.z,A.x,A.z,B.x,B.z)>p.colliderRadius+4);
+  world.breakables=world.breakables.filter(p=>segmentDist(p.x,p.z,A.x,A.z,B.x,B.z)>3.6);
+ }
+ return world;
 }

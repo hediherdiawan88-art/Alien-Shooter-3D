@@ -197,7 +197,7 @@ export interface WorldRoadSummary {
 }
 
 export interface HudSnapshot {
-  expedition?: {index:number;total:number;heat:number;cleared:number;totalNests:number;kingDefeated:boolean;gates:Array<import('./expedition').ExpeditionGate & {locked:boolean;distance:number}>};
+  expedition?: {index:number;total:number;heat:number;cleared:number;totalNests:number;kingDefeated:boolean;regionName:string};
   cameraView?:import('./cameraView').CameraView;
   cameraInterior?:boolean;
   heroLevel?: number;

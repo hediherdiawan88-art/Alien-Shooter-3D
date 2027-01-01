@@ -1,4 +1,4 @@
-import { EXPEDITION_ENTRY, canStartExpedition, isExpedition, applyExpeditionResult, type ExpeditionDirection } from './game/expedition';
+import { EXPEDITION_ENTRY, canStartExpedition, isExpedition, applyExpeditionResult } from './game/expedition';
 import { MobileControls } from './components/MobileControls';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -206,17 +206,6 @@ export default function App() {
       if(ready)await waitForReady(engine.waitForPlayerRig(),3000);
     });
   }, [runLoading]);
-
-  const travelExpedition=useCallback((direction:ExpeditionDirection)=>{
-    void runLoading('Melintasi gerbang wilayah',async()=>{
-      const engine=engineRef.current;if(!engine)return;
-      const target=engine.travelExpedition(direction);if(!target)return;
-      setActiveMissionId(target);
-      engine.togglePause();
-      await waitForReady(engine.waitForPlayerRig());
-      engine.togglePause();
-    });
-  },[runLoading]);
 
   const returnToMenu = useCallback(() => {
     if(busyRef.current)return;
@@ -622,7 +611,6 @@ export default function App() {
           onSelectSlot={(idx) => engineRef.current?.selectWeaponBySlot(idx)}
           onThrowGrenade={() => engineRef.current?.triggerGrenade()}
           onExtractFreeRoam={() => engineRef.current?.extractFreeRoam()}
-          onTravelExpedition={travelExpedition}
           onToggleAI={() => engineRef.current?.toggleAI()}
           onCityTrade={()=>engineRef.current?.tradeCityMarket()}
           onConfirmMission={() => engineRef.current?.confirmMission()}

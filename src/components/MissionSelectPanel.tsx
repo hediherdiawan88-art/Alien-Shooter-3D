@@ -157,12 +157,12 @@ export function MissionSelectPanel({
         <div className="mb-5 rounded-xl border border-orange-400/40 bg-gradient-to-br from-orange-950/40 via-zinc-950/65 to-rose-950/40 p-4">
           <div className="flex items-center gap-2 text-xs font-bold tracking-widest text-orange-300"><Globe2 size={18}/> EKSPANSI · AFTER THE FALL</div>
           <h3 className="mt-1 text-xl font-display font-bold text-zinc-100">Dunia Setelah Kehancuran</h3>
-          <p className="mt-1 text-xs leading-relaxed text-zinc-300">Empat dunia Free Roam tersambung lewat jalan dan gerbang. Bebas maju atau kembali, nyawa, senjata dan seluruh hasil pertempuran terbawa. Bersihkan 16 sarang untuk membangunkan Raja Terminus di Horizon Nol. Makin lama, makin rusuh.</p>
+          <p className="mt-1 text-xs leading-relaxed text-zinc-300">Satu dunia luas dengan empat wilayah yang menyatu. Berjalan langsung ke mana saja, tanpa gerbang, teleport atau loading. Terbuka setelah semua misi kampanye dan bos selesai. Bersihkan 16 sarang untuk membangunkan Raja Terminus di Horizon Nol. Makin lama, makin rusuh.</p>
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs font-mono-num text-orange-200"><span>Sektor {expedition.furthest}/{EXPEDITION_SIZE}</span><span>Rekor sarang {expedition.bestNests}/{EXPEDITION_SIZE*EXPEDITION_NESTS}</span><span>Ekspedisi tamat {expedition.successful}</span></div>
           <div className="mt-3 flex flex-wrap gap-1.5">{EXPEDITION_MISSIONS.map((m,i)=><span key={m.id} className="rounded-md bg-white/5 px-2 py-1 text-[11px] text-zinc-300">{i+1}. {m.title}</span>)}</div>
           <button type="button" aria-label="Mulai Ekspedisi Setelah Kehancuran" disabled={Boolean(expeditionLock)} onClick={()=>onStartMission(EXPEDITION_ENTRY)}
             className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-orange-500 px-4 py-2.5 text-sm font-bold text-zinc-950 hover:bg-orange-400 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
-            {expeditionLock?<Lock size={15}/>:<Compass size={16}/>} {expeditionLock?'Selesaikan '+expeditionLock:'Jelajahi Dunia Terhubung'}
+            {expeditionLock?<Lock size={15}/>:<Compass size={16}/>} {expeditionLock?'Selesaikan '+expeditionLock:'Jelajahi Dunia Terbuka'}
           </button>
         </div>
         <div className="mb-3 text-sm font-medium text-zinc-300">Misi Kampanye · Bab Awal</div>

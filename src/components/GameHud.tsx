@@ -19,7 +19,6 @@ interface GameHudProps {
   onSelectSlot: (idx: number) => void;
   onThrowGrenade: () => void;
   onExtractFreeRoam: () => void;
-  onTravelExpedition?: (direction:import('../game/expedition').ExpeditionDirection)=>void;
   onToggleAI: () => void;
   onConfirmMission: () => void;
   onCityTrade?:()=>void;
@@ -78,7 +77,7 @@ function Magazine({hud}:{hud:HudSnapshot}) {
 
 export function GameHud({
   touchUi=false, hud, loadout, missionTitle, soundEnabled, onTogglePause, onToggleFlashlight,onToggleCameraView,
-  onToggleSound, onSelectSlot, onThrowGrenade, onExtractFreeRoam,onTravelExpedition, onToggleAI, onConfirmMission,onCityTrade,
+  onToggleSound, onSelectSlot, onThrowGrenade, onExtractFreeRoam, onToggleAI, onConfirmMission,onCityTrade,
 }: GameHudProps) {
   const activeWeapon = getWeapon(hud.weaponId);
   const [radarExpanded,setRadarExpanded]=useState(false);
@@ -91,7 +90,6 @@ export function GameHud({
     onSelectSlot((loadout.indexOf(hud.weaponId)+1)%loadout.length);
   };
   const expedition=hud.expedition;
-  const nearestGate=expedition?.gates.slice().sort((a,b)=>a.distance-b.distance)[0];
   const objective=hud.ruinStatus?.inside ? (hud.ruinStatus.cleared?'Gedung aman':`Alien ${hud.ruinStatus.remaining}`) : expedition ? `Sektor ${expedition.index+1}/${expedition.total} · ${expedition.cleared}/${expedition.totalNests}` : hud.isFreeRoam ? `Sarang ${hud.nestsDestroyed}/${hud.totalNests}`
     : hud.bossName ? `Bos · Fase ${hud.bossPhase}` : `Gel. ${hud.wave}/${hud.totalWaves}`;
   return (
@@ -111,8 +109,7 @@ export function GameHud({
             <span title={hud.kills+' eliminasi'}><Skull size={10}/>{hud.kills}</span>
             <span className="sector-objective-time">{formatTime(hud.elapsedTime)}{hud.weatherLabel?' · '+hud.weatherLabel:''}</span>
           </div>
-          {expedition&&<div className="sector-event" style={{color:expedition.heat>=7?'#fb7185':'#fdba74'}} title="Ancaman meningkat semakin lama waktu ekspedisi"><Zap size={11}/><span>Ancaman {expedition.heat}/10 {expedition.kingDefeated?'· Terminus tumbang':''}</span></div>}
-          {nearestGate&&<div className="sector-event" style={{color:nearestGate.direction==='forward'?'#67e8f9':'#34d399'}}><MapPin size={11}/><span>{nearestGate.direction==='forward'?'Gerbang':'Kembali'} {nearestGate.name} · {nearestGate.distance}m</span></div>}
+          {expedition&&<div className="sector-event" style={{color:expedition.heat>=7?'#fb7185':'#fdba74'}} title="Ancaman meningkat semakin lama waktu ekspedisi"><Zap size={11}/><span>{expedition.regionName} · Ancaman {expedition.heat}/10 {expedition.kingDefeated?'· Terminus tumbang':''}</span></div>}
           {hud.activeWaypointName && <div className="sector-waypoint font-mono-num" title={hud.activeWaypointName}>
             <MapPin size={11}/><span>{hud.activeWaypointName}</span><b>{hud.activeWaypointDist}m</b>
           </div>}
@@ -173,7 +170,7 @@ export function GameHud({
               {/* Zone footprints */}
               {hud.minimapZones.map((z) => (
                 <circle
-                  key={`z-${z.id}`}
+                  key={`z-${z.id}-${z.x}-${z.z}`}
                   cx={radarHalf + z.x * radarScale}
                   cy={radarHalf + z.z * radarScale}
                   r={Math.max(4, z.radius * radarScale * 0.58)}
@@ -237,7 +234,6 @@ export function GameHud({
               {hud.bunkerStatus?.labEntry&&<rect x={radarHalf+hud.bunkerStatus.labEntry.x*radarScale-3.5} y={radarHalf+hud.bunkerStatus.labEntry.z*radarScale-3.5} width="7" height="7" rx="1" fill="none" stroke="#c4b5fd" strokeWidth="1.8"/>}
               {hud.bunkerStatus&&<><rect x={radarHalf+hud.bunkerStatus.exit.x*radarScale-4} y={radarHalf+hud.bunkerStatus.exit.z*radarScale-4} width="8" height="8" rx="2" fill="none" stroke="#7dd3fc" strokeWidth="2"/>{hud.bunkerStatus.generator&&<circle cx={radarHalf+hud.bunkerStatus.generator.x*radarScale} cy={radarHalf+hud.bunkerStatus.generator.z*radarScale} r="4" fill="none" stroke="#fbbf24" strokeWidth="1.8"/>}</>}
               {hud.ruinStatus && !hud.bunkerStatus?.inside && <><circle cx={radarHalf} cy={radarHalf} r="3" fill="#34d399"/><rect x={radarHalf+hud.ruinStatus.entry.x*radarScale-3} y={radarHalf+hud.ruinStatus.entry.z*radarScale-3} width="6" height="6" rx="1" fill="none" stroke="#34d399" strokeWidth="1.7"/></>}
-              {expedition?.gates.map(g=><rect key={g.direction} x={radarHalf+g.x*radarScale-3.5} y={radarHalf+g.z*radarScale-3.5} width="7" height="7" rx="1.5" fill={g.direction==='forward'?'#67e8f9':'#34d399'} stroke="#ecfeff" strokeWidth="1"/>)}
               {hud.worldEvent && <circle cx={radarHalf+hud.worldEvent.x*radarScale} cy={radarHalf+hud.worldEvent.z*radarScale} r="4.5" fill="none" stroke={hud.worldEvent.color} strokeWidth="1.8"/>}
               {hud.minimapPickups.map((p, idx) => (
                 <circle
@@ -282,7 +278,6 @@ export function GameHud({
           {hud.cityMarketNearby&&onCityTrade&&<button type="button" onClick={onCityTrade}
             disabled={hud.creditsEarned<25} className="sector-finish-button pointer-events-auto disabled:opacity-45"
             title="Barter 25 KR hasil misi untuk pemulihan nyawa dan persediaan" aria-label="Barter 25 KR">✚ Barter · 25 KR</button>}
-          {nearestGate&&nearestGate.distance<=7&&!nearestGate.locked&&onTravelExpedition&&<button type="button" onClick={()=>onTravelExpedition(nearestGate.direction)} className="sector-finish-button pointer-events-auto" style={{background:'#164e63e8',borderColor:'#67e8f9',color:'#ecfeff'}} aria-label={'Masuk '+nearestGate.name}><LogOut size={12}/> {nearestGate.direction==='back'?'Kembali':'Masuk'} {nearestGate.name}</button>}
           {hud.isFreeRoam && <button type="button" onClick={onExtractFreeRoam} className="sector-finish-button pointer-events-auto"
             aria-label="Ekstraksi" title="Selesaikan Free Roam & simpan kredit"><LogOut size={12}/> Ekstraksi</button>}
         </div>
