@@ -334,10 +334,8 @@ export function buildRuin(p:RuinPlan,lowDetail=false):RuinVisual{
    }
  }
  if(p.lab){
-   // Noncombat artist-authored survivors and a dog near the safe visiting airlock. No gameplay collision.
-   const visitors:DeepActorKind[]=['survivor-lis','survivor-matt','survivor-sam','survivor-shaun'];
-   const choices=visitors.sort(()=>Math.random()-.5).slice(0,2);
-   const placements=[{kind:choices[0],x:-6,z:24},{kind:choices[1],x:6,z:24},{kind:(Math.random()<.5?'shepherd':'pug') as DeepActorKind,x:-5,z:23}];
+   // Cosmetic dog remains at the airlock; the engine now owns PSX staff movement.
+   const placements=[{kind:(Math.random()<.5?'shepherd':'pug') as DeepActorKind,x:-5,z:23}];
    placements.forEach((v,i)=>{void loadDeepActor(v.kind).then(actor=>{
      if(!actor)return;if(disposed){actor.dispose();return;}
      actor.group.position.set(v.x,.12,v.z);actor.group.rotation.y=i%2?-.6:.7;group.add(actor.group);
@@ -349,10 +347,7 @@ export function buildRuin(p:RuinPlan,lowDetail=false):RuinVisual{
    for(const screen of screens)screen.update(dt,poweredNow);deepFx?.update(dt);
    passiveAge+=Math.min(dt,.1);
    for(const v of passiveActors){
-     const walking=Math.sin(passiveAge*.24+v.phase)>0.65;
-     const t=passiveAge*.65+v.phase;
-     if(walking){v.actor.group.position.x=v.x+Math.sin(t)*.7;v.actor.group.position.z=v.z+Math.cos(t)*.5;v.actor.group.rotation.y=t;}
-     v.actor.update(dt,walking?.55:0);
+     v.actor.update(dt,0);
    }
    for(const d of doors){
      const near=actors.some(p=>Math.hypot(p.x-d.x,p.z-d.z)<7.2);

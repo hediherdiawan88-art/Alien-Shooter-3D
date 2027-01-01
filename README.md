@@ -99,3 +99,8 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - Green medical station indicators identify doctors who provide slow recovery at close range only when safe. Orange indicators identify rescuers. Surface population persists while visiting B1/B2, and all models are local/offline.
 - Four new PSX mutant mesh variations appear among ordinary outdoor enemies; boss/elite identity and combat stats are unchanged. See model CREDITS.md for Elbolillo / CC BY 4.0 and modifications.
 - Existing heroes, weapons, progression, missions, app identifier and signing key remain unchanged.
+
+## 0.11.1 — City of Survivors
+- PSX personnel also populate campaign missions, the perimeter of boss arenas, the surface station ruin, B1 and B2. Refugees and rescue staff are ambient, noncombat actors; bosses remain unchanged.
+- Citizens commit to a safe escape waypoint, pause at shelter, then return to their post; gait changes are blended. Interior staff stay in the entrance-side room and cannot react through walls. Each floor retains its own NPC state between visits. Existing healing is available near calm doctors outside boss arenas.
+- Ordinary enemies may display one of the four PSX mutant models on other maps. The existing enemy hitboxes, progression and boss identity remain unchanged.
