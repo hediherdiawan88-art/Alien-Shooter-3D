@@ -104,3 +104,8 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - PSX personnel also populate campaign missions, the perimeter of boss arenas, the surface station ruin, B1 and B2. Refugees and rescue staff are ambient, noncombat actors; bosses remain unchanged.
 - Citizens commit to a safe escape waypoint, pause at shelter, then return to their post; gait changes are blended. Interior staff stay in the entrance-side room and cannot react through walls. Each floor retains its own NPC state between visits. Existing healing is available near calm doctors outside boss arenas.
 - Ordinary enemies may display one of the four PSX mutant models on other maps. The existing enemy hitboxes, progression and boss identity remain unchanged.
+
+## 0.11.2 — Cinematic Blast
+- Game-only layered explosion VFX: glowing fire, drifting smoke, spreading ground dust and sparks, with the existing lighting and scorch decals. Four bounded instanced shader batches, lower counts on software WebGL. No change to damage or chain-reaction mechanics.
+- Effects disappear naturally over a few seconds and clear during scene changes. The day/night, rain and mist cycle is unchanged.
+- Offline explosion audio is enriched with a spatialized cinematic layer, respecting the existing sound setting.

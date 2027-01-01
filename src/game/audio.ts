@@ -1,4 +1,5 @@
 import type { WeaponId } from './types';
+import { createCinematicBlast, cinematicBlastVolume } from './cinematicBlast';
 
 export const COMBAT_SAMPLES = [
   'rifle.mp3', 'shotgun.mp3', 'smg.mp3', 'minigun.mp3',
@@ -13,6 +14,7 @@ const SHOT_SAMPLES: Record<WeaponId, string> = {
 export class TacticalAudio {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private blastLayer: AudioBuffer | null = null;
   private soundEnabled = true;
   private musicEnabled = true;
   private droneGain: GainNode | null = null;
@@ -61,8 +63,14 @@ export class TacticalAudio {
   }
 
   private sample(name: string, volume: number, rate = 1, pan = 0): boolean {
-    const ctx = this.ctx, loaded = this.sampleBank.get(name);
-    if (!ctx || !this.sfxGain || !loaded || !this.soundEnabled) return false;
+    const loaded = this.sampleBank.get(name);
+    if (!loaded) return false;
+    return this.playBuffer(loaded.buffer, loaded.level * volume, rate, pan);
+  }
+
+  private playBuffer(buffer: AudioBuffer, volume: number, rate = 1, pan = 0): boolean {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxGain || !this.soundEnabled) return false;
     // Cap simultaneous voices on a phone; oldest tails yield to current events.
     if (this.activeSamples.size >= 18) {
       const oldest = this.activeSamples.values().next().value;
@@ -70,9 +78,9 @@ export class TacticalAudio {
     }
     const source = ctx.createBufferSource(), gain = ctx.createGain();
     const panner = ctx.createStereoPanner();
-    source.buffer = loaded.buffer;
+    source.buffer = buffer;
     source.playbackRate.value = rate;
-    gain.gain.value = loaded.level * volume;
+    gain.gain.value = volume;
     panner.pan.value = Math.max(-0.8, Math.min(0.8, pan));
     source.connect(gain); gain.connect(panner); panner.connect(this.sfxGain);
     this.activeSamples.add(source);
@@ -102,6 +110,7 @@ export class TacticalAudio {
       this.initMixer(this.ctx);
       this.loadCombatSamples(this.ctx);
       this.buildNoiseBuffer();
+      this.buildBlastLayer();
       this.startAmbientDrone();
     }
     if (this.ctx.state === 'suspended') {
@@ -118,6 +127,19 @@ export class TacticalAudio {
       data[i] = Math.random() * 2 - 1;
     }
     this.noiseBuffer = buf;
+  }
+
+
+  private buildBlastLayer() {
+    if (!this.ctx || this.blastLayer) return;
+    try {
+      const {left, right} = createCinematicBlast(this.ctx.sampleRate);
+      const buffer = this.ctx.createBuffer(2, left.length, this.ctx.sampleRate);
+      buffer.copyToChannel(left, 0); buffer.copyToChannel(right, 1);
+      this.blastLayer = buffer;
+    } catch {
+      // Unusual devices can still play the recorded sample or the older fallback.
+    }
   }
 
   private startAmbientDrone() {
@@ -258,12 +280,18 @@ export class TacticalAudio {
     osc.stop(now + 0.19);
   }
 
-  public playExplosion() {
+  public playExplosion(distance = 0, pan = 0) {
     if (!this.soundEnabled || !this.ctx) return;
     const now = this.ctx.currentTime;
     if (now - this.lastExplosionTime < 0.065) return;
     this.lastExplosionTime = now;
-    if (this.sample('explosion.ogg', 0.93, 0.93 + Math.random()*0.1)) return;
+    const level = cinematicBlastVolume(distance);
+    // Preserve the original recording's distinctive impact, now with a soft
+    // stereo rumble/air/debris tail. Both use the existing mute and voice cap.
+    const rate = .94 + Math.random() * .10;
+    const recorded = this.sample('explosion.ogg', .84 * level, rate, pan);
+    if (this.blastLayer && this.playBuffer(this.blastLayer, (recorded ? .65 : .94) * level, rate, pan)) return;
+    if (recorded) return;
     if (this.noiseBuffer) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
@@ -272,7 +300,7 @@ export class TacticalAudio {
       filter.frequency.setValueAtTime(620, now);
       filter.frequency.exponentialRampToValueAtTime(55, now + 0.72);
       const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(0.36, now);
+      gain.gain.setValueAtTime(0.36 * level, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.76);
       src.connect(filter);
       filter.connect(gain);
@@ -285,7 +313,7 @@ export class TacticalAudio {
     boom.type = 'sine';
     boom.frequency.setValueAtTime(110, now);
     boom.frequency.exponentialRampToValueAtTime(24, now + 0.55);
-    bGain.gain.setValueAtTime(0.34, now);
+    bGain.gain.setValueAtTime(0.34 * level, now);
     bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
     boom.connect(bGain);
     bGain.connect(this.sfxGain || this.ctx.destination);
@@ -441,6 +469,7 @@ export class TacticalAudio {
       // Ignore close errors
     }
     this.ctx = null;
+    this.blastLayer = null;
     this.sampleBank.clear(); this.activeSamples.clear();
   }
 }

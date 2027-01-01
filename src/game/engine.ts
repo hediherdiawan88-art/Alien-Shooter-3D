@@ -8,6 +8,7 @@ import { SUPPORT_SECONDS,SUPPORT_COLOR,supportCrateRoll,remainingSupport,createS
 import { SurfaceImpact, type SurfaceKind } from './surfaceImpact';
 import { buildRuin, chooseRuin, containsRuin, toWorld, toLocal, resolveRuinMove, wallNear, wallNormal, wallSurface, wallCircles, RUIN_ENEMIES, RUIN_CRATES, RUIN_STAIRS, BUNKER_ENEMIES, BUNKER_CRATES, BUNKER_ENTRANCE, BUNKER_EXIT, BUNKER_GENERATOR, BUNKER_Y, LAB_Y, LAB_STAIRS, LAB_RETURN, LAB_ROOM_NAMES, bunkerRoom, bunkerWaypoint, clearRuinLane, ruinWalkNext, ruinRoomCenters, type RuinPlan, type RuinVisual } from './ruin';
 import { CinematicScatter } from './cinematicScatter';
+import {BlastVfx} from './blastVfx';
 import {addDeepProp} from './deepProps';
 import {DeepRain,sectorWeather} from './deepWeather';
 import {createAftermathFence,createAftermathScreen,decorateAftermathVehicle,type AftermathArt} from './aftermathObjects';
@@ -302,6 +303,7 @@ export class SectorZeroEngine {
   private bunkerArea:ReturnType<SectorZeroEngine['takeArea']>|null=null;
   private outdoorLight:{sun:number;hemi:number;rim:number;exposure:number;environmentIntensity:number;background:THREE.Scene['background'];fog:THREE.Scene['fog'];flashlight:boolean}|null=null;
   private cinematicScatter = new CinematicScatter(isSoftwareWebGL ? 36 : 64);
+  private blastVfx=new BlastVfx(isSoftwareWebGL);
 
   // Persistent lights
   private sunLight: THREE.DirectionalLight;
@@ -491,7 +493,7 @@ export class SectorZeroEngine {
 
     this.scene = new THREE.Scene();
     this.scene.add(this.worldGroup, this.entityGroup, this.fxGroup);
-    this.fxGroup.add(this.cinematicScatter.mesh);
+    this.fxGroup.add(this.cinematicScatter.mesh,this.blastVfx.group);
 
     // Studio environment reflection (PMREM RoomEnvironment) on every device
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -969,8 +971,8 @@ export class SectorZeroEngine {
     clearGroup(this.entityGroup);
     clearGroup(this.fxGroup);
     this.surfaceImpact.clear();
-    this.cinematicScatter.clear();
-    this.fxGroup.add(this.cinematicScatter.mesh);
+    this.cinematicScatter.clear();this.blastVfx?.clear();
+    this.fxGroup.add(this.cinematicScatter.mesh,this.blastVfx.group);
 
     this.obstacles = [];
     this.barrels = [];
@@ -2118,7 +2120,7 @@ export class SectorZeroEngine {
 
   private triggerExplosion(x: number, z: number, radius: number, damage: number, color = '#ff6a2b') {
     const y = this.groundHeightAt(x, z) + 0.5;
-    this.audio.playExplosion();
+    this.audio.playExplosion(Math.hypot(x-this.playerX,z-this.playerZ),THREE.MathUtils.clamp((x-this.playerX)/14,-1,1));
     this.screenShake = Math.min(1.0, this.screenShake + 0.62);
 
     this.explosionLight.color.set(color);
@@ -2127,9 +2129,7 @@ export class SectorZeroEngine {
     this.explosionLightTimer = 0.35;
 
     this.spawnShockwave(x, y, z, radius, color, 0.42);
-    this.spawnParticles(x, y, z, '#ffae42', 18, 12, 0.55);
-    this.spawnParticles(x, y + 0.2, z, '#ff4500', 14, 9, 0.45);
-    this.spawnParticles(x, y + 0.3, z, '#292524', 10, 6, 0.72);
+    this.blastVfx?.emit(x,y,z,Math.min(1.7,Math.max(.65,radius/6)),color);
     this.addDecal(x, z, radius * 0.42);
     this.surfaceImpact.mark(x,this.groundHeightAt(x,z)+.05,z,{x:0,y:1,z:0},'ground');
     for(const obs of this.obstacles.filter(o=>Math.hypot(o.x-x,o.z-z)<radius+o.radius).slice(0,6)){
@@ -2219,10 +2219,9 @@ export class SectorZeroEngine {
       if(o.kind==='vehicle'){
         // Cosmetic wreck burst, no additional chain damage.
         const {x,z}=o.collider,y=this.groundHeightAt(x,z)+1.1;
-        this.audio.playExplosion();
+        this.audio.playExplosion(Math.hypot(x-this.playerX,z-this.playerZ),THREE.MathUtils.clamp((x-this.playerX)/14,-1,1));
         this.spawnShockwave(x,y,z,5.0,'#fb923c',.55);
-        this.spawnParticles(x,y,z,'#ffb15c',18,8,.65);
-        this.spawnParticles(x,y+.5,z,'#30343a',12,3,1.6);
+        this.blastVfx?.emit(x,y-.35,z,1.05,'#ff9638');
         this.explosionLight.color.set('#ff9638');this.explosionLight.position.set(x,y+1.5,z);this.explosionLight.intensity=32;this.explosionLightTimer=.4;
         this.addDecal(x,z,2.6);
       }
@@ -3042,6 +3041,7 @@ export class SectorZeroEngine {
     // Update particles & shockwaves
     this.updateFx(dt);
     this.cinematicScatter.update(dt, (x,z)=>this.groundHeightAt(x,z));
+    this.blastVfx?.update(dt,(x,z)=>this.groundHeightAt(x,z));
     this.surfaceImpact.update(dt);
 
     // Emit HUD snapshot ~15x/sec (decoupled from React render)
@@ -3057,9 +3057,9 @@ export class SectorZeroEngine {
     const transient=[...this.bullets,...this.grenadesLive,...this.particles,...this.shockwaves].map(o=>o.mesh);
     for(const mesh of transient){mesh.removeFromParent();const mat=mesh.material;for(const m of Array.isArray(mat)?mat:[mat])m.dispose();}
     this.bullets=[];this.grenadesLive=[];this.particles=[];this.shockwaves=[];
-    this.surfaceImpact.clear();this.cinematicScatter.clear();
+    this.surfaceImpact.clear();this.cinematicScatter.clear();this.blastVfx?.clear();
     const world=[...this.worldGroup.children],entities=this.entityGroup.children.filter(o=>o!==this.playerRig?.root&&o!==this.playerShadow);
-    const fx=this.fxGroup.children.filter(o=>o!==this.cinematicScatter.mesh&&o.name!=='Cosmetic environmental impacts');
+    const fx=this.fxGroup.children.filter(o=>o!==this.cinematicScatter.mesh&&o!==this.blastVfx?.group&&o.name!=='Cosmetic environmental impacts');
     world.forEach(o=>o.removeFromParent());entities.forEach(o=>o.removeFromParent());fx.forEach(o=>o.removeFromParent());
     return {world,entities,fx,obstacles:this.obstacles,reactiveScenery:this.reactiveScenery,barrels:this.barrels,breakables:this.breakables,nests:this.nests,enemies:this.enemies,pickups:this.pickups,decals:this.decals,
       towerBeacons:this.towerBeacons,dustPoints:this.dustPoints,layout:this.worldLayout,waypointBeacons:this.waypointBeacons,pathChevrons:this.pathChevrons,homeArrows:this.homeArrows,
@@ -3962,7 +3962,7 @@ export class SectorZeroEngine {
     this.aftermathHome?.dispose();this.aftermathHome=null;for(const x of this.reactiveScenery??[])x.art.dispose();this.reactiveScenery=[];
     this.rainVisual?.dispose();this.rainVisual=null;
     this.surfaceImpact.dispose();
-    this.cinematicScatter.dispose();
+    this.cinematicScatter.dispose();this.blastVfx?.dispose();
     this.audio.dispose();
     this.renderer.dispose();
   }
