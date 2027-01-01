@@ -1,8 +1,33 @@
-# Sector Zero – Alien Shooter 3D: Survivor AI – Blackout Bunker (test 0.7.0)
-Original user project: [Alien-Shooter-3D](https://github.com/hediherdiawan88-art/Alien-Shooter-3D). The Survivor AI branch preserves the existing campaign, boss, armory, Free Roam and local saves.
+# AFTERMATH: SECTOR ZERO
+### Pertahanan Terakhir Kemanusiaan · 0.12.3 Tower FPS
+
+Game action-survival 3D offline untuk Android dan browser. Jelajahi dunia pascakehancuran, bertahan dari alien, zombie dan mutan, tingkatkan hero, serta temukan ruang bawah tanah dan menara pengawas yang bisa dinaiki.
+
+**Satu dunia, dua cara bermain:** third-person panoramic untuk eksplorasi, dan FPS arcade manual saat berada di menara. Dunia ekspedisi Openland memiliki 4 wilayah terhubung dan 20 subzona tanpa loading antarwilayah. Selesaikan 11 misi kampanye dan bos untuk membukanya.
+
+## Screenshot gameplay
+
+| Free Roam — Openland | Menara — FPS manual |
+| --- | --- |
+| ![Openland: jalan dan gedung, radar serta kontrol sentuh](docs/screenshots/openland.png) | ![Tower FPS: reticle, zoom, joystick bidik dan tombol FIRE](docs/screenshots/tower-fps.png) |
+
+*Cuplikan aktual dari pengujian browser WebGL dengan tata letak layar ponsel; bukan gambar promosi buatan.*
+
+## Fitur utama
+
+- 11 misi berhingga, Free Roam, ekspedisi dunia terbuka, 16 sarang serta Raja Terminus.
+- Alien, zombie dan mutan; event acak, bos bertahap, penyintas, dokter, kendaraan dan objek yang dapat rusak.
+- Kabut, siang/malam, hujan, efek ledakan dan asap, kamera panorama 3D; B1 dan laboratorium B2 bisa dijelajahi.
+- Upgrade hero hingga level 120, senjata dan armor hingga rank 12, skill hingga rank 15.
+- Menara pengawas: dekati segitiga biru di radar, pilih **Naik Menara**, matikan AI untuk memakai mode FPS. Joystick membidik, pinch atau tombol +/− mengatur zoom 1–3×, dan **FIRE** menembak secara manual. Saat turun, kontrol normal kembali.
+- Android offline, penyimpanan progres lokal, layar landscape, tanpa login atau izin jaringan. Gunakan APK signed dengan paket dan kunci yang sama untuk pembaruan di tempat.
+
+**Status versi uji:** 121 tes otomatis lulus; mode FPS, perpindahan dunia, serta pergantian kamera diuji di browser. Uji performa perangkat Android fisik tetap diperlukan.
+
+Original user project: [Alien-Shooter-3D](https://github.com/hediherdiawan88-art/Alien-Shooter-3D). The Survivor AI branch preserves the existing campaign, boss, armory, Free Roam and local saves. See the version history below and the credited asset/license files.
 
 - One **AI** toggle. Automatic game-only alien combat, exploration, evade, supply search, two finite emergency medkits per mission and ordinary shield recovery. Joystick movement (even when held at center) or keyboard overrides autonomous movement; manual aim overrides auto fire. No mission/final boss is selected as an AI destination. Campaign completion is explicitly confirmed if AI is active.
-- Dual touch sticks (left movement, right aim/fire), circular zoom/reload/dash controls, pinch zoom and normal desktop keyboard/mouse.
+- Dual touch sticks (left movement, right aim/fire), circular reload/dash controls, pinch zoom and normal desktop keyboard/mouse. Manual tower FPS uses an independent aiming joystick, zoom controls and FIRE.
 - Three randomly timed optional elite encounters: Raja Venom, Ratu Vesper, Raja Obsidian; capped at one active. Elite loot includes healing and shield pickups. Six source-credited artist GLBs, skeletal animation, with original primitive visual only as temporary loading fallback. See LICENSES-ASSETS.md.
 - Android offline test wrapper: WebView, hardware accelerated, landscape, no INTERNET permission, no login, DOMStorage. WebGL2 required in the installed Android System WebView; hardware performance needs physical testing. Separate test package `id.my.hediherdiawan.sectorzero.survivor`. Signing key is not in the repository; test builds should reuse the same user-owned test key, not for production release.
 
