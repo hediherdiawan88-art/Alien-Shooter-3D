@@ -197,6 +197,8 @@ export interface WorldRoadSummary {
 }
 
 export interface HudSnapshot {
+  watchtowers?:Array<{id:number;x:number;z:number}>;
+  towerState?:{phase:import('./watchtower').TowerPhase|'ground';nearby:boolean;name:string};
   expedition?: {index:number;total:number;heat:number;cleared:number;totalNests:number;kingDefeated:boolean;regionName:string};
   cameraView?:import('./cameraView').CameraView;
   cameraInterior?:boolean;

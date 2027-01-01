@@ -23,6 +23,7 @@ import {enemyEvolution} from './enemyEvolution';
 import {afterMathDifficulty,bossNameForMission,styleAftermathWorld} from './aftermathStory';
 import { EXPEDITION_ENTRY, EXPEDITION_KING, EXPEDITION_NESTS, EXPEDITION_SIZE, EXPEDITION_TITLES, EXPEDITION_CENTERS, EXPEDITION_WORLD_RADIUS, EXPEDITION_MISSIONS, EXPEDITION_COLORS, beginExpedition, expeditionSeed, expeditionPressure, expeditionNestsCleared, expeditionResult, isExpedition, markWorldNest, normalizeExpedition, sectorCleared, generateSeamlessExpedition, expeditionBlend, visitExpeditionPosition, expeditionRegionAt, type ExpeditionRun } from './expedition';
 import {loadDeepActor,preloadDeepActors,type DeepActorKind} from './deepActors';
+import { planWatchtowers, buildWatchtower, beginClimb, beginDescent, advanceTower, towerEntryDistance, towerGroundMeleeAllowed, TOWER_RADIUS, type TowerRide, type WatchtowerSite } from './watchtower';
 import { decideCompanion, nextRoam, type CompanionDecision, type Point } from './survivorAi';
 import { preloadAlienAssets, makeArtistAlien, attachArtistAlien, alienAssetReady, type ArtistAlien } from './alienAssets';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -100,6 +101,7 @@ interface ObstacleCollider {
   art?:THREE.Group;
   surface?:SurfaceKind;
   reactive?:ReactiveScenery;
+  towerId?:number;
 }
 
 interface BarrelEntity {
@@ -165,6 +167,7 @@ interface BulletEntity {
   splashRadius: number;
   color: string;
   hitSet: Set<EnemyEntity>;
+  towerOrigin?:number;
 }
 
 interface GrenadeEntity {
@@ -340,6 +343,30 @@ export class SectorZeroEngine {
   private save: SaveData;
   private mission: MissionDef;
   private expeditionRun:ExpeditionRun|null=null;
+  private watchtowers:Array<{site:WatchtowerSite;art:ReturnType<typeof buildWatchtower>}>= [];
+  private towerRide:TowerRide|null=null;
+  private towerY=0;
+  private clearWatchtowers(){for(const t of this.watchtowers??[])t.art.dispose();this.watchtowers=[];this.towerRide=null;this.towerY=0;}
+  private heroHeight(){return this.towerRide?this.towerY:this.groundHeightAt(this.playerX,this.playerZ);}
+  public toggleWatchtower(){
+    if(this.mode!=='playing'||this.bunkerActive||this.indoors||this.missionFinalized)return false;
+    if(this.towerRide){
+      const next=beginDescent(this.towerRide);if(!next)return false;
+      this.towerRide=next;this.clearInput();this.showBanner('MENURUNI MENARA',1.5);this.emitHud();return true;
+    }
+    const nearest=this.watchtowers.map(t=>t.site).sort((a,b)=>towerEntryDistance(a,{x:this.playerX,z:this.playerZ})-towerEntryDistance(b,{x:this.playerX,z:this.playerZ}))[0];
+    if(!nearest)return false;
+    const ride=beginClimb(nearest,{x:this.playerX,z:this.playerZ},this.groundHeightAt(nearest.x,nearest.z),this.groundHeightAt(nearest.entry.x,nearest.entry.z));
+    if(!ride)return false;
+    this.towerRide=ride;this.towerY=this.groundHeightAt(this.playerX,this.playerZ);this.dashTimer=0;this.clearInput();this.showBanner('MENAIKI MENARA',1.5);this.emitHud();return true;
+  }
+  private stepWatchtower(dt:number){
+    if(!this.towerRide)return;
+    const old=this.towerRide.phase,step=advanceTower(this.towerRide,dt);
+    this.towerRide=step.ride;this.playerX=step.x;this.playerZ=step.z;this.towerY=step.y;
+    if(old==='climbing'&&step.ride?.phase==='perched'){this.showBanner('MENARA · MODE SNIPER',2.5);this.audio.playUiClick();}
+    if(!step.ride){this.roamTimer=0;this.aiTick=0;this.showBanner('KEMBALI KE PERMUKAAN',1.6);}
+  }
   private expeditionCullTimer=0;
   private expeditionCullObjects:THREE.Object3D[]=[];
   private expeditionSmoke:Array<{x:number;z:number;y:number;permanent:boolean;hits:number;hitAt:number;smokeUntil:number;next:number}>=[];
@@ -670,7 +697,7 @@ export class SectorZeroEngine {
   }
   public triggerReload(){if(this.mode==='playing')this.startReload();}
   public triggerDash(){
-    if(this.mode!=='playing'||this.dashCooldown>0)return;
+    if(this.mode!=='playing'||this.dashCooldown>0||this.towerRide)return;
     let x=this.moveTouch.x,z=this.moveTouch.z;
     if(!this.moveTouch.held){
       x=(this.keys.has('KeyD')||this.keys.has('ArrowRight')?1:0)-(this.keys.has('KeyA')||this.keys.has('ArrowLeft')?1:0);
@@ -830,7 +857,7 @@ export class SectorZeroEngine {
   }
 
   public triggerGrenade() {
-    if (this.mode !== 'playing') return;
+    if (this.mode !== 'playing'||this.towerRide) return;
     this.throwGrenade();
   }
 
@@ -1003,6 +1030,7 @@ export class SectorZeroEngine {
 
   private clearDynamicScene() {
     this.clearSupport();
+    this.clearWatchtowers();
     this.expeditionCullObjects=[];this.expeditionCullTimer=0;this.expeditionSmoke=[];
     this.resetBunkerAreas();
     this.psxPopulation?.dispose();this.psxPopulation=null;this.ruinPopulation?.dispose();this.ruinPopulation=null;this.citizenShotTimer=0;
@@ -1643,6 +1671,19 @@ export class SectorZeroEngine {
         }
       }
     }
+    if(layout&&mission.type==='freeroam'){
+      const centers=this.expeditionRun?EXPEDITION_CENTERS:[{x:layout.spawnX,z:layout.spawnZ}];
+      const sites=planWatchtowers(layout,centers,(p,r)=>!!(this.ruinPlan&&containsRuin(this.ruinPlan,p,r+3))||
+        !!(this.aftermathHome&&Math.hypot(p.x-this.aftermathHome.group.position.x,p.z-this.aftermathHome.group.position.z)<r+11)||
+        this.citySites.some(o=>Math.hypot(o.x-p.x,o.z-p.z)<o.radius+r+2)||this.obstacles.some(o=>Math.hypot(o.x-p.x,o.z-p.z)<o.radius+r+1));
+      for(const site of sites){
+        const art=buildWatchtower(site,this.groundHeightAt(site.x,site.z));
+        art.ring.position.y=this.groundHeightAt(site.entry.x,site.entry.z)-art.group.position.y+.12;
+        this.worldGroup.add(art.group);this.watchtowers.push({site,art});
+        if(this.expeditionRun)this.expeditionCullObjects.push(art.group);
+        this.obstacles.push({x:site.x,z:site.z,radius:TOWER_RADIUS,art:art.group,surface:'building',towerId:site.id});
+      }
+    }
     if(layout){
       const surfacePlan=this.ruinPlan;
       const clear=(p:Point)=>this.civilianClear(p)&&!(surfacePlan&&containsRuin(surfacePlan,p,1.6));
@@ -2116,7 +2157,8 @@ export class SectorZeroEngine {
 
     this.ammoMap[this.activeWeaponId] = ammo - 1;
     this.citizenShotTimer=1.15;
-    this.fireTimer = 1 / stats.fireRate;
+    const perched=this.towerRide?.phase==='perched';
+    this.fireTimer = perched?Math.max(.65,1/stats.fireRate):1/stats.fireRate;
     this.playerRig.recoilOffset = def.id === 'shotgun' ? 0.3 : def.id === 'plasma' ? 0.24 : 0.14;
 
     // Spin minigun barrel visual
@@ -2142,16 +2184,16 @@ export class SectorZeroEngine {
     const pStats = computePlayerStats(this.save);
     const aimAngle = Math.atan2(this.aimWorldX - this.playerX, this.aimWorldZ - this.playerZ);
 
-    for (let p = 0; p < stats.pellets; p++) {
-      const spreadAngle = aimAngle + (Math.random() - 0.5) * stats.spread;
+    for (let p = 0; p < (perched?1:stats.pellets); p++) {
+      const spreadAngle = aimAngle + (Math.random() - 0.5) * stats.spread*(perched?.15:1);
       const vx = Math.sin(spreadAngle) * stats.projectileSpeed;
       const vz = Math.cos(spreadAngle) * stats.projectileSpeed;
       const isCrit = Math.random() < pStats.critChance;
-      const dmg = Math.round(stats.damage * (isCrit ? 1.75 : 1.0));
+      const dmg = Math.round(stats.damage * (isCrit ? 1.75 : 1.0)*(perched?1.8*Math.sqrt(stats.pellets):1));
 
       const geo = def.id === 'plasma' ? this.sharedPlasmaGeo : this.sharedBulletGeo;
       const mat = new THREE.MeshBasicMaterial({
-        color: isCrit ? '#ffffff' : def.tracerColor,
+        color: perched?'#67e8f9':isCrit ? '#ffffff' : def.tracerColor,
         blending: THREE.AdditiveBlending,
       });
       const mesh = new THREE.Mesh(geo, mat);
@@ -2170,7 +2212,8 @@ export class SectorZeroEngine {
         damage: dmg,
         knockback: def.knockback,
         fromEnemy: false,
-        life: stats.range / stats.projectileSpeed,
+        life: stats.range / stats.projectileSpeed*(perched?1.65:1),
+        towerOrigin:perched?this.towerRide?.site.id:undefined,
         pierceLeft: stats.pierce,
         splashRadius: stats.splashRadius,
         color: def.muzzleColor,
@@ -2196,7 +2239,7 @@ export class SectorZeroEngine {
   }
 
   private throwGrenade() {
-    if (this.grenades <= 0 || this.grenadeCooldown > 0) return;
+    if (this.grenades <= 0 || this.grenadeCooldown > 0||this.towerRide) return;
     this.grenades -= 1;
     this.grenadeCooldown = 1.1;
     const pStats = computePlayerStats(this.save);
@@ -2316,7 +2359,7 @@ export class SectorZeroEngine {
       const holder=new THREE.Group();holder.name='support-artist-holder';holder.position.y=.25;this.droneArt.add(holder);
       const actor=readyAftermathVehicle('companion');if(actor)holder.add(actor);else void upgradeAftermathVehicleWhenReady(holder,'companion');
     }
-    const art=this.droneArt;art.position.set(this.playerX+1.6*Math.sin(elapsedSec*.9),this.groundHeightAt(this.playerX,this.playerZ)+3.5+.16*Math.sin(elapsedSec*4),this.playerZ+1.6*Math.cos(elapsedSec*.9));
+    const art=this.droneArt;art.position.set(this.playerX+1.6*Math.sin(elapsedSec*.9),this.heroHeight()+3.5+.16*Math.sin(elapsedSec*4),this.playerZ+1.6*Math.cos(elapsedSec*.9));
     art.rotation.y=elapsedSec*1.8;
     this.dronePulse-=dt;
     // Fictional area bonus; no projectile or real-world vehicle control system.
@@ -2885,7 +2928,13 @@ export class SectorZeroEngine {
     const keyboardLen=Math.hypot(moveX,moveZ);
     if(keyboardLen>1){moveX/=keyboardLen;moveZ/=keyboardLen;}
     const manual={held:this.moveTouch.held||keyboardLen>0,x:this.moveTouch.held?this.moveTouch.x:moveX,z:this.moveTouch.held?this.moveTouch.z:moveZ};
-    const decision=this.planAI(dt,manual);
+    let decision=this.planAI(dt,manual);
+    if(this.towerRide){
+      const pos={x:this.playerX,z:this.playerZ},top=this.towerRide.phase==='perched';
+      const target=top&&this.aiEnabled?this.enemies.filter(e=>e.hp>0&&(!this.ruinPlan||!containsRuin(this.ruinPlan,e,-.4)))
+        .sort((a,b)=>Math.hypot(a.x-pos.x,a.z-pos.z)-Math.hypot(b.x-pos.x,b.z-pos.z))[0]:undefined;
+      decision={x:0,z:0,aim:target??null,fire:!!target&&Math.hypot(target.x-pos.x,target.z-pos.z)<wStats.range*1.65,status:top?'SNIPER · MENARA':'MENARA'};
+    }
     moveX=decision.x;moveZ=decision.z;
     const moveLen=Math.min(1,Math.hypot(moveX,moveZ));
     if(moveLen>=1){const len=Math.hypot(moveX,moveZ);moveX/=len;moveZ/=len;}
@@ -2895,7 +2944,8 @@ export class SectorZeroEngine {
     const boostSpdMul = this.boostTimer > 0 ? 1.24 : 1.0;
 
     const beforeMove={x:this.playerX,z:this.playerZ};
-    if (this.dashTimer > 0) {
+    if(this.towerRide){this.stepWatchtower(dt);}
+    else if (this.dashTimer > 0) {
       this.dashTimer -= dt;
       const dashSpd = pStats.moveSpeed * 2.75 * boostSpdMul;
       this.playerX += this.dashDirX * dashSpd * dt;
@@ -2970,7 +3020,7 @@ export class SectorZeroEngine {
       }
     }
 
-    [this.playerX, this.playerZ] = this.resolveObstacles(this.playerX, this.playerZ, 0.72);
+    if(!this.towerRide)[this.playerX, this.playerZ] = this.resolveObstacles(this.playerX, this.playerZ, 0.72);
     if(this.ruinPlan&&(containsRuin(this.ruinPlan,beforeMove,4)||containsRuin(this.ruinPlan,{x:this.playerX,z:this.playerZ},4))){
       const result=resolveRuinMove(this.ruinPlan,beforeMove,{x:this.playerX,z:this.playerZ},.72);this.playerX=result.x;this.playerZ=result.z;
     }
@@ -2978,7 +3028,7 @@ export class SectorZeroEngine {
     this.updateRuin(elapsedSec);
     this.updateBunker(dt);
     this.ruinVisual?.update?.(dt,[{x:this.playerX,z:this.playerZ},...this.enemies.filter(e=>e.hp>0)]);
-    const py = this.groundHeightAt(this.playerX, this.playerZ);
+    const py = this.heroHeight();
 
     // Update aim point & smooth player facing
     const aimLen=Math.hypot(this.aimTouch.x,this.aimTouch.z);
@@ -3001,7 +3051,7 @@ export class SectorZeroEngine {
 
       const displayingProp=this.dashTimer<=0&&this.reloadTimer<=0&&(this.mouseDown||(this.aimTouch.held&&aimLen>.13)||(this.aiEnabled&&!this.aimTouch.held&&decision.fire));
       if (this.realisticChar) {
-        const speedRatio = this.dashTimer > 0 ? 1.6 : moveLen * (this.boostTimer > 0 ? 1.25 : 0.95);
+        const speedRatio = this.towerRide&&this.towerRide.phase!=='perched'?.5:this.dashTimer > 0 ? 1.6 : moveLen * (this.boostTimer > 0 ? 1.25 : 0.95);
         this.realisticChar.updateLocomotion(dt, speedRatio, displayingProp,this.playerRig.currentWeaponId==='smg');
         this.playerRig.body.position.y = 0;
       } else {
@@ -3041,7 +3091,7 @@ export class SectorZeroEngine {
     }
 
     // Firing
-    if ((this.mouseDown || (this.aimTouch.held&&aimLen>.13) || (this.aiEnabled&&!this.aimTouch.held&&decision.fire)) && this.fireTimer <= 0 && this.reloadTimer <= 0) {
+    if ((!this.towerRide||this.towerRide.phase==='perched')&&(this.mouseDown || (this.aimTouch.held&&aimLen>.13) || (this.aiEnabled&&!this.aimTouch.held&&decision.fire)) && this.fireTimer <= 0 && this.reloadTimer <= 0) {
       this.fireActiveWeapon();
     }
 
@@ -3056,6 +3106,7 @@ export class SectorZeroEngine {
     const targetBlend=targetVistaBlend(this.cameraView,indoor,blocked);
     this.vistaBlend=THREE.MathUtils.damp(this.vistaBlend,targetBlend,(indoor||blocked)?9:3.6,dt);
     const view=cameraProfile(this.vistaBlend,this.zoomFactor);
+    if(this.towerRide){view.height+=3;view.distance+=6;view.focusHeight=-2.1;view.focusAhead+=2;view.fov+=3;}
     const desiredCamY = py + view.height + shakeY;
     const desiredCamZ = this.playerZ + view.distance + leadZ;
 
@@ -3524,7 +3575,7 @@ export class SectorZeroEngine {
       }
 
       // Melee contact attack
-      if (dist < e.radius + 0.82 && e.kind !== 'spitter') {
+      if (dist < e.radius + 0.82 && e.kind !== 'spitter'&&towerGroundMeleeAllowed(this.towerRide,this.heroHeight(),this.groundHeightAt(this.playerX,this.playerZ))) {
         e.attackCooldown -= dt;
         if (e.attackCooldown <= 0) {
           e.attackCooldown = e.kind === 'boss' ? 1.15 : 0.85;
@@ -3628,6 +3679,7 @@ export class SectorZeroEngine {
       b.life -= dt;
       b.x += b.vx * dt;
       b.z += b.vz * dt;
+      if(b.towerOrigin!==undefined)b.y=THREE.MathUtils.damp(b.y,this.groundHeightAt(b.x,b.z)+1.4,3.3,dt);
       b.mesh.position.set(b.x, b.y, b.z);
 
       let remove = b.life <= 0;
@@ -3643,6 +3695,7 @@ export class SectorZeroEngine {
       // Obstacle hit
       if (!remove) {
         for (const obs of this.obstacles) {
+          if(b.towerOrigin!==undefined&&obs.towerId===b.towerOrigin)continue;
           if (Math.hypot(b.x - obs.x, b.z - obs.z) < obs.radius + 0.15) {
             this.spawnParticles(b.x, b.y, b.z, b.color, 3, 4, 0.18);
             if(obs.art){
@@ -3684,7 +3737,7 @@ export class SectorZeroEngine {
       if (!remove && b.fromEnemy) {
         if (Math.hypot(b.x - this.playerX, b.z - this.playerZ) < 0.95) {
           this.damagePlayer(b.damage);
-          this.spawnParticles(b.x, b.y, b.z, b.color, 5, 5, 0.22);
+          this.spawnParticles(b.x, this.towerRide?this.heroHeight()+1:b.y, b.z, b.color, 5, 5, 0.22);
           remove = true;
         }
       }
@@ -3777,6 +3830,7 @@ export class SectorZeroEngine {
       p.mesh.rotation.y += dt * 2.4;
       p.mesh.position.y = this.groundHeightAt(p.x, p.z) + 0.65 + Math.sin(elapsedSec * 4 + i) * 0.16;
 
+      if(this.towerRide){if(p.life<=0){this.entityGroup.remove(p.mesh);this.pickups.splice(i,1);}continue;}
       const dx = this.playerX - p.x;
       const dz = this.playerZ - p.z;
       const dist = Math.hypot(dx, dz);
@@ -3877,6 +3931,8 @@ export class SectorZeroEngine {
       expedition:this.expeditionRun?{index:this.expeditionRun.index,total:EXPEDITION_SIZE,heat:expeditionPressure(this.elapsedTime,this.expeditionRun.index,normalizeExpedition(this.save.expedition).successful).heat,
         cleared:expeditionNestsCleared(this.expeditionRun),totalNests:EXPEDITION_SIZE*EXPEDITION_NESTS,kingDefeated:this.expeditionRun.kingDefeated,
         regionName:EXPEDITION_TITLES[this.expeditionRun.index]}:undefined,
+      watchtowers:this.bunkerActive?[]:(this.watchtowers??[]).map(t=>({id:t.site.id,x:t.site.x,z:t.site.z})),
+      towerState:this.towerRide?{phase:this.towerRide.phase,nearby:true,name:this.towerRide.site.name}:!this.indoors&&!this.bunkerActive&&(this.watchtowers??[]).some(t=>towerEntryDistance(t.site,{x:this.playerX,z:this.playerZ})<=2.8)?{phase:'ground',nearby:true,name:'Menara Reruntuhan'}:undefined,
       heroLevel:getHeroLevel(this.save),heroXp:getHeroProgress(this.save).xp,homeTier:this.save.homeTier??0,
       homeLocation:!this.bunkerActive&&this.aftermathHome?{x:this.aftermathHome.group.position.x,z:this.aftermathHome.group.position.z}:null,
       cameraView:this.cameraView,cameraInterior:this.indoors||this.bunkerActive,
@@ -4006,6 +4062,7 @@ export class SectorZeroEngine {
     if (this.mode !== 'playing') return;
 
     if(e.code==='KeyV'&&!e.repeat){this.toggleCameraView();}
+    else if(e.code==='KeyE'&&!e.repeat){this.toggleWatchtower();}
     else if (e.code === 'KeyR') {
       this.startReload();
     } else if (e.code === 'KeyF') {
@@ -4014,7 +4071,7 @@ export class SectorZeroEngine {
       this.throwGrenade();
     } else if (e.code === 'Space') {
       e.preventDefault();
-      if (this.dashCooldown <= 0) {
+      if (this.dashCooldown <= 0&&!this.towerRide) {
         const pStats = computePlayerStats(this.save);
         let dx = 0;
         let dz = 0;
@@ -4121,7 +4178,7 @@ export class SectorZeroEngine {
       this.realisticChar = null;
     }
 
-    this.clearSupport();this.expeditionCullObjects=[];this.clearEncounter();this.clearBossEffects();this.ruinVisual?.dispose();
+    this.clearSupport();this.clearWatchtowers();this.expeditionCullObjects=[];this.clearEncounter();this.clearBossEffects();this.ruinVisual?.dispose();
     this.psxPopulation?.dispose();this.psxPopulation=null;this.ruinPopulation?.dispose();this.ruinPopulation=null;this.citizenShotTimer=0;
     this.livingCity?.dispose();this.livingCity=null;this.citySites=[];
     this.aftermathHome?.dispose();this.aftermathHome=null;for(const x of this.reactiveScenery??[])x.art.dispose();this.reactiveScenery=[];

@@ -613,6 +613,7 @@ export default function App() {
           onExtractFreeRoam={() => engineRef.current?.extractFreeRoam()}
           onToggleAI={() => engineRef.current?.toggleAI()}
           onCityTrade={()=>engineRef.current?.tradeCityMarket()}
+          onToggleWatchtower={()=>engineRef.current?.toggleWatchtower()}
           onConfirmMission={() => engineRef.current?.confirmMission()}
         />
         <MobileControls onMove={(x,z,held)=>engineRef.current?.setMovementStick(x,z,held)}

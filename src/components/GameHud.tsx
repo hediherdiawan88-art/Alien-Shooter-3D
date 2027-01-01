@@ -22,6 +22,7 @@ interface GameHudProps {
   onToggleAI: () => void;
   onConfirmMission: () => void;
   onCityTrade?:()=>void;
+  onToggleWatchtower?:()=>void;
 }
 
 const percent = (value: number, max: number) => Math.max(0, Math.min(100, value / Math.max(1,max) * 100));
@@ -77,7 +78,7 @@ function Magazine({hud}:{hud:HudSnapshot}) {
 
 export function GameHud({
   touchUi=false, hud, loadout, missionTitle, soundEnabled, onTogglePause, onToggleFlashlight,onToggleCameraView,
-  onToggleSound, onSelectSlot, onThrowGrenade, onExtractFreeRoam, onToggleAI, onConfirmMission,onCityTrade,
+  onToggleSound, onSelectSlot, onThrowGrenade, onExtractFreeRoam, onToggleAI, onConfirmMission,onCityTrade,onToggleWatchtower,
 }: GameHudProps) {
   const activeWeapon = getWeapon(hud.weaponId);
   const [radarExpanded,setRadarExpanded]=useState(false);
@@ -234,6 +235,7 @@ export function GameHud({
               {hud.bunkerStatus?.labEntry&&<rect x={radarHalf+hud.bunkerStatus.labEntry.x*radarScale-3.5} y={radarHalf+hud.bunkerStatus.labEntry.z*radarScale-3.5} width="7" height="7" rx="1" fill="none" stroke="#c4b5fd" strokeWidth="1.8"/>}
               {hud.bunkerStatus&&<><rect x={radarHalf+hud.bunkerStatus.exit.x*radarScale-4} y={radarHalf+hud.bunkerStatus.exit.z*radarScale-4} width="8" height="8" rx="2" fill="none" stroke="#7dd3fc" strokeWidth="2"/>{hud.bunkerStatus.generator&&<circle cx={radarHalf+hud.bunkerStatus.generator.x*radarScale} cy={radarHalf+hud.bunkerStatus.generator.z*radarScale} r="4" fill="none" stroke="#fbbf24" strokeWidth="1.8"/>}</>}
               {hud.ruinStatus && !hud.bunkerStatus?.inside && <><circle cx={radarHalf} cy={radarHalf} r="3" fill="#34d399"/><rect x={radarHalf+hud.ruinStatus.entry.x*radarScale-3} y={radarHalf+hud.ruinStatus.entry.z*radarScale-3} width="6" height="6" rx="1" fill="none" stroke="#34d399" strokeWidth="1.7"/></>}
+              {hud.watchtowers?.map(t=><path key={'tower'+t.id} d="M0 -4 L4 4 H-4 Z" transform={`translate(${radarHalf+t.x*radarScale},${radarHalf+t.z*radarScale})`} fill="#67e8f9" stroke="#ecfeff" strokeWidth=".8"/> )}
               {hud.worldEvent && <circle cx={radarHalf+hud.worldEvent.x*radarScale} cy={radarHalf+hud.worldEvent.z*radarScale} r="4.5" fill="none" stroke={hud.worldEvent.color} strokeWidth="1.8"/>}
               {hud.minimapPickups.map((p, idx) => (
                 <circle
@@ -274,6 +276,7 @@ export function GameHud({
             </svg>
           </button>
           {hud.aiEnabled && <div className="sector-ai-status" data-testid="ai-status" title={hud.aiStatus+' · Medkit '+hud.fieldAid}>{hud.aiStatus}<span> · ♥{hud.fieldAid}</span></div>}
+          {hud.towerState&&onToggleWatchtower&&<button type="button" onClick={onToggleWatchtower} disabled={hud.towerState.phase==='climbing'||hud.towerState.phase==='descending'} className="sector-finish-button pointer-events-auto" style={{background:'#164e63e8',borderColor:'#67e8f9',color:'#ecfeff'}} aria-label={hud.towerState.phase==='perched'?'Turun Menara':'Naik Menara'}><Crosshair size={12}/>{hud.towerState.phase==='perched'?'SNIPER · Turun':hud.towerState.phase==='ground'?'Naik Menara':hud.towerState.phase==='climbing'?'Menaiki…':'Menuruni…'}</button>}
           {hud.missionFinishPending && <button type="button" onClick={onConfirmMission} className="sector-finish-button pointer-events-auto">SELESAI</button>}
           {hud.cityMarketNearby&&onCityTrade&&<button type="button" onClick={onCityTrade}
             disabled={hud.creditsEarned<25} className="sector-finish-button pointer-events-auto disabled:opacity-45"
@@ -287,7 +290,7 @@ export function GameHud({
         <div className="sector-tactical-tools pointer-events-auto">
           <button type="button" className="sector-hud-icon sector-grenade" onClick={onThrowGrenade}
             aria-label={`Granat ${hud.grenades}/${hud.maxGrenades}`} title={touchUi?"Granat":"Granat (G / Klik Kanan)"}
-            disabled={hud.grenades<=0 || hud.grenadeCooldown>0.05}>
+            disabled={hud.grenades<=0 || hud.grenadeCooldown>0.05 || !!(hud.towerState&&hud.towerState.phase!=='ground')}>
             <Bomb size={16}/><b className="font-mono-num">{hud.grenades}</b>
           </button>
           <button type="button" className={`sector-hud-icon ${hud.flashlightOn?'sector-tool-on':''}`}
