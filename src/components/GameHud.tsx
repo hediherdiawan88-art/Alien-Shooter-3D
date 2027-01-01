@@ -94,11 +94,25 @@ export function GameHud({
   const objective=hud.ruinStatus?.inside ? (hud.ruinStatus.cleared?'Gedung aman':`Alien ${hud.ruinStatus.remaining}`) : expedition ? `Sektor ${expedition.index+1}/${expedition.total} · ${expedition.cleared}/${expedition.totalNests}` : hud.isFreeRoam ? `Sarang ${hud.nestsDestroyed}/${hud.totalNests}`
     : hud.bossName ? `Bos · Fase ${hud.bossPhase}` : `Gel. ${hud.wave}/${hud.totalWaves}`;
   return (
-    <div className="sector-hud pointer-events-none fixed inset-0 z-20">
+    <div className={'sector-hud pointer-events-none fixed inset-0 z-20 '+(hud.towerScope?'sector-scope-hud':'')}>
+      {hud.towerScope&&<div className={'sector-fps-overlay '+(hud.towerScope.flash>0?'sector-scope-flash':'')} aria-label="Bidikan FPS arcade">
+        <div className="sector-scope-reticle">
+          <svg viewBox="0 0 200 200" className="sector-scope-crosshair" aria-hidden="true">
+            <circle cx="100" cy="100" r="94" fill="none" stroke="rgba(166,230,255,.65)" strokeWidth="1.4"/>
+            <circle cx="100" cy="100" r="79" fill="none" stroke="rgba(166,230,255,.28)" strokeWidth=".8" strokeDasharray="3 8"/>
+            <path d="M100 6V64 M100 136V194 M6 100H64 M136 100H194" stroke="#d9f7ff" strokeWidth="1.6" fill="none"/>
+            <path d="M100 80V94 M100 106V120 M80 100H94 M106 100H120" stroke="#67e8f9" strokeWidth="1.5" fill="none"/>
+            <circle cx="100" cy="100" r="2" fill="#f4fbff"/>
+            <path d="M25 25L36 25M25 25V36 M175 25H164M175 25V36 M25 175H36M25 175V164 M175 175H164M175 175V164" stroke="#67e8f9" strokeWidth="1.4" fill="none"/>
+          </svg>
+          <span className="sector-scope-mode">MENARA · FPS</span>
+          <span className="sector-scope-zoom">{hud.towerScope.zoom.toFixed(1)}×</span>
+        </div>
+      </div>}
       {hud.damageFlash > 0.02 && <div className="pointer-events-none fixed inset-0" style={{
         background: `radial-gradient(circle at center, transparent 48%, rgba(239,68,68,${hud.damageFlash*0.65}) 100%)`,
       }}/>}
-      {hud.hitMarkerTimer > 0 && <div className="pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+      {hud.hitMarkerTimer > 0 && <div className="pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10">
         <Crosshair className="h-7 w-7 text-amber-400" style={{opacity:Math.min(1,hud.hitMarkerTimer*7)}}/>
       </div>}
 

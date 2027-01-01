@@ -23,6 +23,7 @@ import {enemyEvolution} from './enemyEvolution';
 import {afterMathDifficulty,bossNameForMission,styleAftermathWorld} from './aftermathStory';
 import { EXPEDITION_ENTRY, EXPEDITION_KING, EXPEDITION_NESTS, EXPEDITION_SIZE, EXPEDITION_TITLES, EXPEDITION_CENTERS, EXPEDITION_WORLD_RADIUS, EXPEDITION_MISSIONS, EXPEDITION_COLORS, beginExpedition, expeditionSeed, expeditionPressure, expeditionNestsCleared, expeditionResult, isExpedition, markWorldNest, normalizeExpedition, sectorCleared, generateSeamlessExpedition, expeditionBlend, visitExpeditionPosition, expeditionRegionAt, type ExpeditionRun } from './expedition';
 import {loadDeepActor,preloadDeepActors,type DeepActorKind} from './deepActors';
+import { createTowerScope,stepScope,moveScopeMouse,zoomScope,scopeFov,scopeDirection,pickArcadeReticle,type TowerScope,type ArcadeReticleTarget } from './towerScope';
 import { planWatchtowers, buildWatchtower, beginClimb, beginDescent, advanceTower, towerEntryDistance, towerGroundMeleeAllowed, TOWER_RADIUS, type TowerRide, type WatchtowerSite } from './watchtower';
 import { decideCompanion, nextRoam, type CompanionDecision, type Point } from './survivorAi';
 import { preloadAlienAssets, makeArtistAlien, attachArtistAlien, alienAssetReady, type ArtistAlien } from './alienAssets';
@@ -346,13 +347,35 @@ export class SectorZeroEngine {
   private watchtowers:Array<{site:WatchtowerSite;art:ReturnType<typeof buildWatchtower>}>= [];
   private towerRide:TowerRide|null=null;
   private towerY=0;
-  private clearWatchtowers(){for(const t of this.watchtowers??[])t.art.dispose();this.watchtowers=[];this.towerRide=null;this.towerY=0;}
+  private scopeView:TowerScope|null=null;
+  private scopeFireRequested=false;
+  private scopeFlash=0;
+  private scopeHiddenTower:number|null=null;
+  private scopeWanted(){return this.towerRide?.phase==='perched'&&!this.aiEnabled;}
+  private syncScopeMode(){
+    if(this.scopeWanted()&&!this.scopeView){this.scopeView=createTowerScope(this.playerYaw);this.scopeFireRequested=false;this.mouseDown=false;}
+    else if(!this.scopeWanted()&&this.scopeView){
+      this.scopeView=null;this.scopeFireRequested=false;this.scopeFlash=0;
+      if(this.playerRig)this.playerRig.root.visible=true;
+      const hidden=this.watchtowers?.find(t=>t.site.id===this.scopeHiddenTower);
+      if(hidden)hidden.art.group.visible=true;this.scopeHiddenTower=null;
+      this.clearInput();
+    }
+  }
+  public triggerScopeFire(){
+    if(this.mode==='playing'&&this.scopeWanted()&&this.scopeView&&this.fireTimer<=0&&this.reloadTimer<=0)this.scopeFireRequested=true;
+  }
+  public scopeZoom(delta:number){
+    if(this.scopeWanted()&&this.scopeView){this.scopeView=zoomScope(this.scopeView,delta);this.emitHud();}
+  }
+
+  private clearWatchtowers(){for(const t of this.watchtowers??[])t.art.dispose();this.watchtowers=[];this.towerRide=null;this.towerY=0;this.scopeView=null;this.scopeFireRequested=false;this.scopeFlash=0;this.scopeHiddenTower=null;}
   private heroHeight(){return this.towerRide?this.towerY:this.groundHeightAt(this.playerX,this.playerZ);}
   public toggleWatchtower(){
     if(this.mode!=='playing'||this.bunkerActive||this.indoors||this.missionFinalized)return false;
     if(this.towerRide){
       const next=beginDescent(this.towerRide);if(!next)return false;
-      this.towerRide=next;this.clearInput();this.showBanner('MENURUNI MENARA',1.5);this.emitHud();return true;
+      this.towerRide=next;this.syncScopeMode();this.clearInput();this.showBanner('MENURUNI MENARA',1.5);this.emitHud();return true;
     }
     const nearest=this.watchtowers.map(t=>t.site).sort((a,b)=>towerEntryDistance(a,{x:this.playerX,z:this.playerZ})-towerEntryDistance(b,{x:this.playerX,z:this.playerZ}))[0];
     if(!nearest)return false;
@@ -679,6 +702,7 @@ export class SectorZeroEngine {
 
   public toggleAI() {
     this.aiEnabled = !this.aiEnabled;
+    if(this.towerRide?.phase==='perched'){this.clearInput();this.syncScopeMode();}
     this.aiTick = 0;
     this.aiDecision={x:0,z:0,aim:null,fire:false,status:this.aiEnabled?'EXPLORE':'AI OFF'};
     this.audio.playUiClick();
@@ -715,13 +739,14 @@ export class SectorZeroEngine {
     this.audio.playUiClick();this.emitHud();
   }
   public adjustZoom(delta:number){
+    if(this.scopeWanted()&&this.scopeView){this.scopeView=zoomScope(this.scopeView,-delta*2.1);return;}
     this.zoomFactor=THREE.MathUtils.clamp(this.zoomFactor+delta,.68,1.45);
   }
   public confirmMission() {
     if(this.mode==='playing' && this.missionFinishPending) this.finishMission(true);
   }
   private clearInput = () => {
-    this.keys.clear();this.mouseDown=false;
+    this.keys.clear();this.mouseDown=false;this.scopeFireRequested=false;
     this.moveTouch={held:false,x:0,z:0};this.aimTouch={held:false,x:0,z:0};
     this.canvasTouches.clear();this.pinchDistance=0;
   };
@@ -2144,6 +2169,43 @@ export class SectorZeroEngine {
     this.spawnEnemy(kind, sx, sz);
   }
 
+  private fireScopeArcade(){
+    if(!this.scopeView||!this.scopeWanted()||this.reloadTimer>0||this.fireTimer>0)return;
+    const stats=computeWeaponStats(this.save,this.activeWeaponId),def=getWeapon(this.activeWeaponId);
+    if(this.ammoMap[this.activeWeaponId]<=0){this.startReload();return;}
+    this.ammoMap[this.activeWeaponId]--;this.citizenShotTimer=1.15;
+    this.fireTimer=Math.max(.65,1/stats.fireRate);this.scopeFlash=.17;this.audio.playShot(def.id);
+    this.camera.updateMatrixWorld(true);
+    const ray=new THREE.Ray(this.camera.position.clone(),this.camera.getWorldDirection(new THREE.Vector3()));
+    type Target={kind:'enemy';entity:EnemyEntity}|{kind:'nest';entity:NestEntity};
+    const targets:ArcadeReticleTarget<Target>[]=[];
+    for(const e of this.enemies){
+      if(e.hp<=0)continue;
+      const center=new THREE.Vector3(e.x,this.groundHeightAt(e.x,e.z)+Math.max(.8,e.radius*1.15),e.z);
+      targets.push({value:{kind:'enemy',entity:e},center,radius:Math.max(.65,e.radius*1.06)});
+    }
+    for(const n of this.nests)if(n.alive)targets.push({value:{kind:'nest',entity:n},center:new THREE.Vector3(n.x,this.groundHeightAt(n.x,n.z)+1.4,n.z),radius:1.75});
+    const hit=pickArcadeReticle(ray,targets,stats.range*1.65);
+    if(hit){
+      // Rendered world scenery can obscure the purely virtual reticle target.
+      const targetArt=hit.target.kind==='enemy'?hit.target.entity.rig.root:hit.target.entity.mesh;
+      const own=this.towerRide?.site.id;
+      const art=this.obstacles.filter(o=>o.art&&o.towerId!==own&&o.art!==targetArt&&o.art.visible).map(o=>o.art!);
+      if(this.ruinVisual)art.push(this.ruinVisual.group);
+      const occlusion=new THREE.Raycaster(ray.origin,ray.direction,.08,Math.max(.08,hit.distance-.05));
+      const blocked=occlusion.intersectObjects(art,true)[0];
+      if(!blocked){
+        const damage=Math.round(stats.damage*1.8*Math.sqrt(stats.pellets));
+        if(hit.target.kind==='enemy'){
+          const e=hit.target.entity;
+          this.damageEnemy(e,damage,ray.direction.x,ray.direction.z,def.knockback);
+        }else this.damageNest(hit.target.entity,damage);
+        this.hitMarkerTimer=.22;this.spawnParticles(hit.point.x,hit.point.y,hit.point.z,'#67e8f9',6,5,.18);
+      }else this.spawnParticles(blocked.point.x,blocked.point.y,blocked.point.z,'#aabec8',4,4,.15);
+    }
+    if(this.ammoMap[this.activeWeaponId]<=0)this.startReload();
+  }
+
   private fireActiveWeapon() {
     if (!this.playerRig || this.reloadTimer > 0) return;
     const def = getWeapon(this.activeWeaponId);
@@ -3029,10 +3091,19 @@ export class SectorZeroEngine {
     this.updateBunker(dt);
     this.ruinVisual?.update?.(dt,[{x:this.playerX,z:this.playerZ},...this.enemies.filter(e=>e.hp>0)]);
     const py = this.heroHeight();
+    this.syncScopeMode();
+    if(this.scopeView){
+      const input=this.aimTouch.held?this.aimTouch:manual;
+      this.scopeView=stepScope(this.scopeView,input.held?input.x:0,input.held?input.z:0,dt);
+      this.scopeFlash=Math.max(0,this.scopeFlash-dt);
+    }
 
     // Update aim point & smooth player facing
     const aimLen=Math.hypot(this.aimTouch.x,this.aimTouch.z);
-    if(this.aimTouch.held&&aimLen>.13){
+    if(this.scopeView){
+      const dir=scopeDirection(this.scopeView);
+      this.aimWorldX=this.playerX+dir.x*24;this.aimWorldZ=this.playerZ+dir.z*24;
+    }else if(this.aimTouch.held&&aimLen>.13){
       this.aimWorldX=this.playerX+this.aimTouch.x*18;this.aimWorldZ=this.playerZ+this.aimTouch.z*18;
     }else if(this.aiEnabled&&!this.mouseDown&&decision.aim){
       this.aimWorldX=decision.aim.x;this.aimWorldZ=decision.aim.z;
@@ -3044,6 +3115,7 @@ export class SectorZeroEngine {
     this.playerYaw = targetYaw;
 
     if (this.playerRig) {
+      this.playerRig.root.visible=!this.scopeView;
       this.playerRig.root.position.set(this.playerX, py, this.playerZ);
       this.playerRig.root.rotation.y = this.playerYaw;
       this.playerRig.recoilOffset = THREE.MathUtils.damp(this.playerRig.recoilOffset, 0, 14, dt);
@@ -3063,7 +3135,7 @@ export class SectorZeroEngine {
 
       updateHeroPropDisplay(this.playerRig.gunMesh,dt,displayingProp,this.playerRig.recoilOffset);
       applyWeaponFinish(this.playerRig.gunMesh,this.save.weaponFinishes?.[this.activeWeaponId]??'original');
-      this.laserLine.visible=displayingProp;
+      this.laserLine.visible=displayingProp&&!this.scopeView;
       const sMat = this.playerRig.shieldShell.material as THREE.MeshBasicMaterial;
       sMat.color.set(this.relicTimer>0?'#d946ef':'#38bdf8');
       sMat.opacity = Math.max(this.shieldFlash * 0.42,this.relicTimer>0?.10+.035*Math.sin(elapsedSec*4):0);
@@ -3091,7 +3163,7 @@ export class SectorZeroEngine {
     }
 
     // Firing
-    if ((!this.towerRide||this.towerRide.phase==='perched')&&(this.mouseDown || (this.aimTouch.held&&aimLen>.13) || (this.aiEnabled&&!this.aimTouch.held&&decision.fire)) && this.fireTimer <= 0 && this.reloadTimer <= 0) {
+    if (!this.scopeView&&(!this.towerRide||this.towerRide.phase==='perched')&&(this.mouseDown || (this.aimTouch.held&&aimLen>.13) || (this.aiEnabled&&!this.aimTouch.held&&decision.fire)) && this.fireTimer <= 0 && this.reloadTimer <= 0) {
       this.fireActiveWeapon();
     }
 
@@ -3107,6 +3179,15 @@ export class SectorZeroEngine {
     this.vistaBlend=THREE.MathUtils.damp(this.vistaBlend,targetBlend,(indoor||blocked)?9:3.6,dt);
     const view=cameraProfile(this.vistaBlend,this.zoomFactor);
     if(this.towerRide){view.height+=3;view.distance+=6;view.focusHeight=-2.1;view.focusAhead+=2;view.fov+=3;}
+    if(this.scopeView){
+      const dir=scopeDirection(this.scopeView);
+      this.camera.position.set(this.playerX,py+1.65,this.playerZ);
+      this.camera.lookAt(this.camera.position.clone().addScaledVector(dir,30));
+      this.camera.fov=scopeFov(this.scopeView);this.camera.updateProjectionMatrix();
+      const current=this.watchtowers.find(t=>t.site.id===this.towerRide?.site.id);
+      if(current){current.art.group.visible=false;this.scopeHiddenTower=current.site.id;}
+      if(this.scopeFireRequested){this.scopeFireRequested=false;this.fireScopeArcade();}
+    }else{
     const desiredCamY = py + view.height + shakeY;
     const desiredCamZ = this.playerZ + view.distance + leadZ;
 
@@ -3116,6 +3197,7 @@ export class SectorZeroEngine {
     this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, desiredCamZ, 6.5, dt);
     if(Math.abs(this.camera.fov-view.fov)>.015){this.camera.fov=view.fov;this.camera.updateProjectionMatrix();}
     this.camera.lookAt(this.playerX + leadX * 0.45, py + view.focusHeight, this.playerZ + leadZ * 0.45-view.focusAhead);
+    }
 
     // Keep sun shadow frustum centered around player for crisp dynamic shadows
     this.sunLight.position.set(
@@ -3168,6 +3250,7 @@ export class SectorZeroEngine {
     }
     this.updateWorldEvents(dt);
     this.updateExpedition(dt);
+    if(this.scopeView){const current=this.watchtowers.find(t=>t.site.id===this.scopeHiddenTower);if(current)current.art.group.visible=false;}
     this.spawnRandomElite(dt);
     // Wave / Free Roam spawner logic
     if (this.mission.type === 'freeroam'&&!this.bunkerActive) {
@@ -3931,6 +4014,7 @@ export class SectorZeroEngine {
       expedition:this.expeditionRun?{index:this.expeditionRun.index,total:EXPEDITION_SIZE,heat:expeditionPressure(this.elapsedTime,this.expeditionRun.index,normalizeExpedition(this.save.expedition).successful).heat,
         cleared:expeditionNestsCleared(this.expeditionRun),totalNests:EXPEDITION_SIZE*EXPEDITION_NESTS,kingDefeated:this.expeditionRun.kingDefeated,
         regionName:EXPEDITION_TITLES[this.expeditionRun.index]}:undefined,
+      towerScope:this.scopeView&&this.scopeWanted()?{zoom:this.scopeView.zoom,ready:this.fireTimer<=0&&this.reloadTimer<=0,flash:this.scopeFlash}:undefined,
       watchtowers:this.bunkerActive?[]:(this.watchtowers??[]).map(t=>({id:t.site.id,x:t.site.x,z:t.site.z})),
       towerState:this.towerRide?{phase:this.towerRide.phase,nearby:true,name:this.towerRide.site.name}:!this.indoors&&!this.bunkerActive&&(this.watchtowers??[]).some(t=>towerEntryDistance(t.site,{x:this.playerX,z:this.playerZ})<=2.8)?{phase:'ground',nearby:true,name:'Menara Reruntuhan'}:undefined,
       heroLevel:getHeroLevel(this.save),heroXp:getHeroProgress(this.save).xp,homeTier:this.save.homeTier??0,
@@ -4071,6 +4155,7 @@ export class SectorZeroEngine {
       this.throwGrenade();
     } else if (e.code === 'Space') {
       e.preventDefault();
+      if(this.scopeView){if(!e.repeat)this.triggerScopeFire();return;}
       if (this.dashCooldown <= 0&&!this.towerRide) {
         const pStats = computePlayerStats(this.save);
         let dx = 0;
@@ -4113,6 +4198,7 @@ export class SectorZeroEngine {
     const rect = this.container.getBoundingClientRect();
     this.pointerX = e.clientX - rect.left;
     this.pointerY = e.clientY - rect.top;
+    if(this.mode==='playing'&&this.scopeView&&e.target===this.renderer.domElement&&!(e as MouseEvent & {sourceCapabilities?:{firesTouchEvents:boolean}}).sourceCapabilities?.firesTouchEvents)this.scopeView=moveScopeMouse(this.scopeView,e.movementX,e.movementY);
   };
 
   private handleMouseDown = (e: MouseEvent) => {
@@ -4121,6 +4207,7 @@ export class SectorZeroEngine {
     if (target && target.closest('button')) return;
     this.audio.unlock();
     if (e.button === 0) {
+      if(this.scopeView){this.triggerScopeFire();return;}
       this.mouseDown = true;
     } else if (e.button === 2) {
       this.throwGrenade();
@@ -4132,6 +4219,7 @@ export class SectorZeroEngine {
   };
 
   private handleWheel = (e: WheelEvent) => {
+    if(this.mode==='playing'&&this.scopeView){this.scopeZoom(e.deltaY<0?.2:-.2);return;}
     if (this.mode !== 'playing' || this.save.loadout.length <= 1) return;
     const curIdx = Math.max(0, this.save.loadout.indexOf(this.activeWeaponId));
     const dir = e.deltaY > 0 ? 1 : -1;

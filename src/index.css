@@ -245,3 +245,26 @@
   bottom:calc(2px - var(--sector-stick-size) / 2);gap:5px;
  }
 }
+
+/* The tower's manual first-person view is a game-only observation overlay. */
+.sector-fps-overlay {position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at center,transparent 0%,transparent 29%,rgba(5,12,21,.13) 51%,rgba(2,8,15,.62) 100%);}
+.sector-scope-reticle {position:absolute;left:50%;top:50%;width:min(63vh,57vw);aspect-ratio:1;transform:translate(-50%,-50%);display:grid;place-items:center;filter:drop-shadow(0 0 5px #67e8f95c);}
+.sector-scope-crosshair {width:100%;height:100%;position:absolute;}
+.sector-scope-mode,.sector-scope-zoom {position:absolute;color:#e4fbff;font:700 10px "Chakra Petch",sans-serif;letter-spacing:.15em;text-shadow:0 1px 4px #000,0 0 10px #2aa6c2;}
+.sector-scope-mode {top:10%;left:50%;transform:translateX(-50%);white-space:nowrap;}
+.sector-scope-zoom {bottom:9%;left:50%;transform:translateX(-50%);font-size:13px;}
+.sector-scope-flash {box-shadow:inset 0 0 50px #67e8f930;}
+.sector-scope-hud .sector-tactical-tools {display:none;}
+.sector-scope-hud .sector-hud-bottom {bottom:calc(var(--sector-stick-size) + var(--sector-hud-edge) + 13px);}
+.sector-scope-controls {display:flex;position:fixed;inset:auto var(--sector-hud-edge) var(--sector-hud-edge);z-index:35;align-items:flex-end;justify-content:space-between;pointer-events:none;touch-action:none;}
+.sector-scope-controls .sector-stick {pointer-events:auto;touch-action:none;user-select:none;width:var(--sector-stick-size);height:var(--sector-stick-size);border-radius:50%;border:1px solid #67e8f95c;background:radial-gradient(circle,#163b4b80,#07172180);position:relative;display:grid;place-items:center;flex:none;}
+.sector-scope-controls .sector-stick-knob {pointer-events:none;width:39%;height:39%;border-radius:50%;border:1px solid #a0ecffb0;background:linear-gradient(150deg,#a9e9fc88,#235b7388);grid-area:1/1;}
+.sector-scope-controls .sector-stick-guide {grid-area:1/1;color:#b1e6ff;}.sector-scope-controls .sector-stick-label {position:absolute;bottom:6px;font:700 8px "Chakra Petch",sans-serif;color:#e7faff;}
+.sector-scope-action-rail {pointer-events:auto;display:flex;gap:8px;align-items:center;padding-bottom:5px;}
+.sector-scope-secondary {display:flex;gap:5px;align-items:center;}
+.sector-scope-secondary button,.sector-scope-fire {pointer-events:auto;display:grid;place-items:center;color:#d9f7ff;border:1px solid #67e8f970;background:#102534d9;box-shadow:0 2px 8px #0006;border-radius:50%;touch-action:manipulation;cursor:pointer;}
+.sector-scope-secondary button {width:36px;height:36px;}
+.sector-scope-fire {width:clamp(65px,19vh,90px);height:clamp(65px,19vh,90px);background:radial-gradient(circle,#22586c,#071821);border-color:#67e8f9;align-content:center;gap:1px;}
+.sector-scope-fire span {font:700 9px "Chakra Petch",sans-serif;letter-spacing:.12em;}
+.sector-scope-secondary button:disabled,.sector-scope-fire:disabled {opacity:.46;cursor:default;}
+@media(max-height:340px){.sector-scope-secondary button{width:32px;height:32px}.sector-scope-action-rail{gap:5px}.sector-scope-secondary{gap:4px}}

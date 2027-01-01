@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Crosshair, Footprints } from 'lucide-react';
+import { Crosshair, Footprints, Minus, Plus } from 'lucide-react';
 import './mobile-controls.css';
 
 type StickChange=(x:number,z:number,held:boolean)=>void;
@@ -46,8 +46,19 @@ function DashGlyph() {
  </svg>
 }
 
-interface Props {onMove:StickChange;onAim:StickChange;onDash:()=>void;onReload:()=>void;dashCooldown:number;reloading:boolean}
-export function MobileControls({onMove,onAim,onDash,onReload,dashCooldown,reloading}:Props){
+interface Props {onMove:StickChange;onAim:StickChange;onDash:()=>void;onReload:()=>void;dashCooldown:number;reloading:boolean;scope?:{zoom:number;ready:boolean};onScopeFire?:()=>void;onScopeZoom?:(delta:number)=>void}
+export function MobileControls({onMove,onAim,onDash,onReload,dashCooldown,reloading,scope,onScopeFire,onScopeZoom}:Props){
+ if(scope)return <div className="sector-mobile-controls sector-scope-controls" aria-label="Kontrol FPS manual">
+   <Stick key="scope" label="BIDIK" aim onChange={onAim}/>
+   <div className="sector-scope-action-rail">
+     <div className="sector-scope-secondary">
+       <button type="button" aria-label="Zoom out" title="Perkecil" disabled={scope.zoom<=1} onClick={()=>onScopeZoom?.(-.25)}><Minus size={17}/></button>
+       <button type="button" aria-label="Zoom in" title="Perbesar" disabled={scope.zoom>=3} onClick={()=>onScopeZoom?.(.25)}><Plus size={17}/></button>
+       <button type="button" aria-label="Isi ulang" title="Isi ulang" disabled={reloading} onClick={onReload}><ReloadGlyph active={reloading}/></button>
+     </div>
+     <button className="sector-scope-fire" type="button" aria-label="Tembak" title="Tembak satu kali" disabled={!scope.ready} onClick={onScopeFire}><Crosshair size={28}/><span>FIRE</span></button>
+   </div>
+ </div>;
  return <div className="sector-mobile-controls" aria-label="Kontrol sentuh">
    <Stick label="GERAK" onChange={onMove}/>
    <div className="sector-fire-cluster">

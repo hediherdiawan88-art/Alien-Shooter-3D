@@ -133,3 +133,8 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - The existing equipped weapon temporarily uses fictional arcade precision mode while perched: one shot, slower cadence, extended in-game reach, ordinary ammunition and reload preserved. Camera opens farther. Available with manual aim or the existing optional AI; the AI never climbs or descends on its own.
 - Enemies use ground elevation and cannot climb the player-only tower. Ground melee cannot hit the elevated player. Ground pickup collection, dash and grenades wait until descent. New towers are local original game artwork, with no external dependencies.
 - Version code 19, 0.12.2-watchtwr; previous saves and the Openland baseline remain compatible.
+
+## 0.12.3 — Tower FPS
+- When a hero reaches the observation platform with AI off, the same world is viewed from a first-person arcade camera, with a large centered illuminated reticle. A joystick steers the view, not the hero; pinch zoom or +/− buttons provide 1×–3× camera zoom. On desktop, mouse/arrows aim and a click or Space fires.
+- The separate FIRE button fires one explicit virtual shot and consumes ordinary ammunition. Moving the view never fires; the reticle must intersect a fictional game enemy or nest, and rendered scenery may block the shot. AI on restores the prior third-person automatic tower mode; descending restores standard ground controls and camera.
+- Existing watchtowers, connected world, save/progression and Android package/signature remain intact. Version code 20, 0.12.3-fpsscope.

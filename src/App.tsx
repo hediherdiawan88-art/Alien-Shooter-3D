@@ -619,7 +619,9 @@ export default function App() {
         <MobileControls onMove={(x,z,held)=>engineRef.current?.setMovementStick(x,z,held)}
           onAim={(x,z,held)=>engineRef.current?.setAimStick(x,z,held)}
           dashCooldown={hud.dashCooldown} reloading={hud.reloading} onDash={()=>engineRef.current?.triggerDash()}
-          onReload={()=>engineRef.current?.triggerReload()}/>
+          onReload={()=>engineRef.current?.triggerReload()}
+          scope={hud.towerScope} onScopeFire={()=>engineRef.current?.triggerScopeFire()}
+          onScopeZoom={delta=>engineRef.current?.scopeZoom(delta)}/>
         </>
       )}
 
