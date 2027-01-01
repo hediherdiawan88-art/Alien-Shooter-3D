@@ -92,3 +92,10 @@ For Android build, install Android SDK platform 36 and build-tools 36.0.0 and Ja
 - Free Roam diperluas (radius 92 → 102) dan menambahkan pos barter penyintas (suplai gratis pertama, barter eksplisit dengan 25 KR yang dihasilkan pada ekspedisi), gudang rahasia, dan lokasi helikopter jatuh jika plot tersedia. Penjaga alien fiktif dan relik langka. Event sirene/blackout malam dan mutasi terbatas alien biasa.
 - Crate tertentu berpeluang menghadiahkan pendamping drone fiktif 24 detik; efek area bonus permainan dengan indikator waktu. Kendaraan tambahan memakai empat aset GLB seniman CC0 (tank, helikopter, pickup lapis baja, robot terbang); prop kendaraan memiliki efek hancur visual, asap/serpihan dan bangkai tetap terlihat. Tidak ada simulasi perangkat nyata.
 - Aset berlisensi: lihat `public/models/aftermath-vehicles/CREDITS.md`, `public/models/weapons/CREDITS.txt`, `public/models/real-heroes/CREDITS.md`. Model kendaraan baru artist-authored, stylized (bukan fotorealistik). Build Android tetap offline dan kompatibel dengan simpanan sebelumnya.
+
+## 0.11.0 — Survivor City
+- Free Roam gains a bounded, roaming civilian population based on eight selected artist-authored Characters PSX assets. Walking, running and idle skin animations are new approximations added to the original static assets.
+- Residents retreat from nearby enemies and combat sound, avoid map obstacles, settle back toward their home positions after danger passes. Non-hostile actors are not targets or combat hitboxes.
+- Green medical station indicators identify doctors who provide slow recovery at close range only when safe. Orange indicators identify rescuers. Surface population persists while visiting B1/B2, and all models are local/offline.
+- Four new PSX mutant mesh variations appear among ordinary outdoor enemies; boss/elite identity and combat stats are unchanged. See model CREDITS.md for Elbolillo / CC BY 4.0 and modifications.
+- Existing heroes, weapons, progression, missions, app identifier and signing key remain unchanged.

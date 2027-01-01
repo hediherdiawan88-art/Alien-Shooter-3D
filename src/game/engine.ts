@@ -12,6 +12,8 @@ import {addDeepProp} from './deepProps';
 import {DeepRain,sectorWeather} from './deepWeather';
 import {createAftermathFence,createAftermathScreen,decorateAftermathVehicle,type AftermathArt} from './aftermathObjects';
 import {LivingCity,planLivingCity,reserveLivingCity,chooseAlienMutation,type CitySite} from './livingCity';
+import {preloadPsxMutants,choosePsxMutant,makePsxMutant} from './psxMutants';
+import {PsxPopulation,planCivilians} from './psxCivilians';
 import {AftermathHome,HOME_TIER_LABELS} from './aftermathHome';
 import {getHeroLevel,getHeroProgress} from './progression';
 import {enemyEvolution} from './enemyEvolution';
@@ -394,6 +396,8 @@ export class SectorZeroEngine {
   private reactiveScenery:ReactiveScenery[]=[];
   private aftermathHome:AftermathHome|null=null;
   private livingCity:LivingCity|null=null;
+  private psxPopulation:PsxPopulation|null=null;
+  private citizenShotTimer=0;
   private citySites:CitySite[]=[];
   private crashGuard:EnemyEntity|null=null;
   private marketTradeTimer=0;
@@ -570,6 +574,7 @@ export class SectorZeroEngine {
     // Build initial hangar showcase scene & preload realistic GLB characters
     void preloadCharacterAssets();
     void preloadAlienAssets();
+    void preloadPsxMutants();
     void preloadDeepActors(['infected-basic','infected-arm','infected-chubby','infected-ribcage']);
     this.buildShowcaseScene();
 
@@ -941,6 +946,7 @@ export class SectorZeroEngine {
   private clearDynamicScene() {
     this.clearSupport();
     this.resetBunkerAreas();
+    this.psxPopulation?.dispose();this.psxPopulation=null;this.citizenShotTimer=0;
     this.livingCity?.dispose();this.livingCity=null;this.citySites=[];this.crashGuard=null;this.marketTradeTimer=0;
     this.aftermathHome?.dispose();this.aftermathHome=null;
     for(const x of this.reactiveScenery??[])x.art.dispose();this.reactiveScenery=[];
@@ -1550,6 +1556,17 @@ export class SectorZeroEngine {
         }
       }
     }
+    if(mission.type==='freeroam'&&layout){
+      const clear=(p:Point)=>Math.hypot(p.x,p.z)<this.arenaRadius-2
+        && !(this.ruinPlan&&containsRuin(this.ruinPlan,p,1.6))
+        && !this.obstacles.some(o=>Math.hypot(p.x-o.x,p.z-o.z)<o.radius+.55)
+        && !this.breakables.some(b=>b.alive&&Math.hypot(p.x-b.x,p.z-b.z)<b.radius+.55)
+        && !this.barrels.some(b=>b.alive&&Math.hypot(p.x-b.x,p.z-b.z)<b.radius+.55);
+      const h=this.aftermathHome?.group.position??null,market=this.citySites.find(x=>x.kind==='market')??null;
+      const plans=planCivilians(layout,h,market,clear);
+      this.psxPopulation=new PsxPopulation({plans,ground:(x,z)=>this.groundHeightAt(x,z),clear,lowDetail:isSoftwareWebGL});
+      this.worldGroup.add(this.psxPopulation.group);
+    }
   }
 
   private spawnFreeRoamNestsFromWaypoints() {
@@ -1682,7 +1699,8 @@ export class SectorZeroEngine {
   }
 
   private spawnEnemy(kind: EnemyKind, x: number, z: number, elite?:string) {
-    const initialArtist=makeArtistAlien(kind,elite);
+    const psxId=this.mission.type==='freeroam'&&!elite&&!this.bunkerActive&&!this.indoors?choosePsxMutant(kind):null;
+    const initialArtist=psxId?makePsxMutant(kind,psxId):makeArtistAlien(kind,elite);
     let rig:EnemyRig;
     if(initialArtist){
       const root=new THREE.Group(),body=new THREE.Group();
@@ -1821,10 +1839,10 @@ export class SectorZeroEngine {
     this.enemies.push(ent);
     const bind=()=> {
       if(this.disposed||!this.enemies.includes(ent)||ent.artist)return;
-      const artist=makeArtistAlien(kind,elite);
+      const artist=psxId?makePsxMutant(kind,psxId):makeArtistAlien(kind,elite);
       if(artist){tintMutation(artist);attachArtistAlien(rig,artist);ent.artist=artist;}
     };
-    bind();if(!ent.artist)void preloadAlienAssets().then(bind);
+    bind();if(!ent.artist)void Promise.allSettled([preloadAlienAssets(),preloadPsxMutants()]).then(()=>{bind();if(!this.disposed&&this.enemies.includes(ent)&&!ent.artist){const fallback=makeArtistAlien(kind,elite);if(fallback){tintMutation(fallback);attachArtistAlien(rig,fallback);ent.artist=fallback;}}});
     if (kind === 'boss') {
       this.bossEntity = ent;
       this.bossAura=this.makeEncounterRing(2.8,bossPhaseColor(1),.72);
@@ -1957,6 +1975,7 @@ export class SectorZeroEngine {
     }
 
     this.ammoMap[this.activeWeaponId] = ammo - 1;
+    this.citizenShotTimer=1.15;
     this.fireTimer = 1 / stats.fireRate;
     this.playerRig.recoilOffset = def.id === 'shotgun' ? 0.3 : def.id === 'plasma' ? 0.24 : 0.14;
 
@@ -2915,6 +2934,15 @@ export class SectorZeroEngine {
       if(Math.hypot(h.x-this.playerX,h.z-this.playerZ)<8)this.currentZoneName=HOME_TIER_LABELS[Math.min(2,this.save.homeTier??0)];
       if(Math.hypot(h.x-this.playerX,h.z-this.playerZ)<5.5&&!this.enemies.some(e=>Math.hypot(e.x-this.playerX,e.z-this.playerZ)<11)){
         this.playerHp=Math.min(this.playerMaxHp,this.playerHp+dt*(3+(this.save.homeTier??0)*2));
+      }
+    }
+    this.citizenShotTimer=Math.max(0,this.citizenShotTimer-dt);
+    if(this.psxPopulation&&!this.bunkerActive&&!this.indoors){
+      const player={x:this.playerX,z:this.playerZ};
+      this.psxPopulation.update(dt,player,this.enemies,this.citizenShotTimer>0?player:null);
+      if(this.psxPopulation.doctorNear(player,this.enemies)&&this.playerHp<this.playerMaxHp){
+        this.playerHp=Math.min(this.playerMaxHp,this.playerHp+dt*5);
+        if(!this.missionBanner)this.showBanner('POS KESEHATAN · PEMULIHAN',1.6);
       }
     }
     this.updateWorldEvents(dt);
@@ -3905,6 +3933,7 @@ export class SectorZeroEngine {
     }
 
     this.clearSupport();this.clearEncounter();this.clearBossEffects();this.ruinVisual?.dispose();
+    this.psxPopulation?.dispose();this.psxPopulation=null;this.citizenShotTimer=0;
     this.livingCity?.dispose();this.livingCity=null;this.citySites=[];
     this.aftermathHome?.dispose();this.aftermathHome=null;for(const x of this.reactiveScenery??[])x.art.dispose();this.reactiveScenery=[];
     this.rainVisual?.dispose();this.rainVisual=null;
